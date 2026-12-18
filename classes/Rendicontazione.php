@@ -1,6 +1,7 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-only
 // GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
+require_once __DIR__ . '/UploadSecurity.php';
 require_once __DIR__ . '/Tenant.php';
 
 /** Registro unico rendicontazione multitenant: ordinario Area Emergenza e Soccorsi ed eventi, isolato per comitato. */
@@ -629,14 +630,16 @@ class Rendicontazione {
     private static function storeAttachmentInternal(PDO $pdo, string $parentTable, string $attachmentTable, string $foreignKey, int $parentId, array $file, string $auditAction, string $auditEntity, string $label): void {
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) return;
         if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) throw new RuntimeException('Caricamento allegato non riuscito.');
-        $size = (int)($file['size'] ?? 0);
-        if ($size <= 0 || $size > self::MAX_ALLEGATO) throw new RuntimeException('Allegato vuoto o superiore a 10 MB.');
-        $tmp = (string)($file['tmp_name'] ?? '');
-        if (!is_uploaded_file($tmp)) throw new RuntimeException('File allegato non valido.');
-        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmp);
-        $ext = ['application/pdf'=>'pdf','image/jpeg'=>'jpg','image/png'=>'png'][$mime] ?? null;
-        if (!$ext) throw new RuntimeException('Sono ammessi solo allegati PDF, JPG o PNG.');
         $dir = self::storageDir();
+        try {
+            $quarantine = UploadSecurity::quarantine($file, $dir . '/.quarantine', self::MAX_ALLEGATO, ['pdf','jpg','jpeg','png']);
+            $validated = UploadSecurity::validate($quarantine, ['pdf','jpg','png']);
+        } catch (Throwable $e) {
+            if (isset($quarantine)) UploadSecurity::cleanup([$quarantine]);
+            User::audit('upload_rifiutato', $auditEntity, $parentId, 'Allegato rendicontazione: ' . $e->getMessage());
+            throw new RuntimeException($e->getMessage() . ' Sono ammessi solo PDF, JPG o PNG validi fino a 10 MB.');
+        }
+        $mime = $validated['mime']; $ext = $validated['ext']; $size = (int)$validated['size'];
         if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) throw new RuntimeException('Cartella allegati non disponibile.');
         @chmod(dirname($dir), 0700);
         @chmod($dir, 0700);
@@ -661,18 +664,21 @@ class Rendicontazione {
             }
             $stored = bin2hex(random_bytes(24)) . '.' . $ext;
             $dest = $dir . '/' . $stored;
-            if (!move_uploaded_file($tmp, $dest)) throw new RuntimeException('Salvataggio allegato non riuscito.');
+            if (!rename($validated['path'], $dest)) throw new RuntimeException('Salvataggio allegato non riuscito.');
             @chmod($dest, 0600);
-            $original = mb_substr(basename((string)($file['name'] ?? 'allegato.' . $ext)), 0, 255);
+            $original = $validated['original'];
             $pdo->prepare("INSERT INTO $attachmentTable (comitato_id,$foreignKey,nome_originale,nome_archivio,mime_type,dimensione,sha256,uploaded_by) VALUES (?,?,?,?,?,?,?,?)")
                 ->execute([$tenantId,$parentId,$original,$stored,$mime,$size,hash_file('sha256',$dest),self::userId()]);
             if ($ownTransaction) $pdo->commit();
         } catch (Throwable $e) {
             if ($ownTransaction && $pdo->inTransaction()) $pdo->rollBack();
             if ($dest !== null && is_file($dest)) @unlink($dest);
+            UploadSecurity::cleanup([$quarantine, $validated]);
+            User::audit('upload_rifiutato', $auditEntity, $parentId, 'Allegato rendicontazione: ' . $e->getMessage());
             throw $e;
         }
-        User::audit($auditAction, $auditEntity, $parentId, 'Allegato ' . strtoupper($ext));
+        UploadSecurity::cleanup([$quarantine]);
+        User::audit($auditAction, $auditEntity, $parentId, 'Allegato ' . strtoupper($ext) . ' validato sha256=' . $validated['sha256']);
     }
 
     public static function storeAttachment(PDO $pdo, int $movimentoId, array $file): void {

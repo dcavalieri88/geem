@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/UploadSecurity.php';
 
 class Tenant {
     public const DEFAULT_LOGO = 'assets/image/logo-geem-default.png';
@@ -196,23 +197,14 @@ class Tenant {
     }
 
     private static function validateLogoUpload(array $file): array {
-        if (!isset($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
-            return ['success' => false, 'message' => 'Errore nel caricamento del file (codice ' . ($file['error'] ?? 'sconosciuto') . ').'];
+        try {
+            $quarantine = UploadSecurity::quarantine($file, UploadSecurity::defaultQuarantineDir(), 4 * 1024 * 1024, ['png','jpg','jpeg','webp']);
+            $validated = UploadSecurity::validate($quarantine, ['png','jpg','webp'], ['min_width'=>100,'min_height'=>50,'max_width'=>4000,'max_height'=>4000,'max_pixels'=>16000000]);
+            return ['success'=>true,'ext'=>$validated['ext'],'validated'=>$validated,'quarantine'=>$quarantine];
+        } catch (Throwable $e) {
+            if (isset($quarantine)) UploadSecurity::cleanup([$quarantine]);
+            return ['success'=>false,'message'=>$e->getMessage() . ' Usa PNG, JPG o WEBP validi, massimo 4 MB, 100x50-4000x4000 px.'];
         }
-        if (($file['size'] ?? 0) <= 0 || $file['size'] > 4 * 1024 * 1024) {
-            return ['success' => false, 'message' => 'Il file deve essere maggiore di 0 e non superare 4MB.'];
-        }
-        $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $mime = $finfo->file($file['tmp_name']);
-        $allowed = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
-        if (!isset($allowed[$mime])) {
-            return ['success' => false, 'message' => 'Formato non supportato. Usa PNG, JPG o WEBP.'];
-        }
-        $size = @getimagesize($file['tmp_name']);
-        if (!$size || ($size[0] ?? 0) < 100 || ($size[1] ?? 0) < 50 || $size[0] > 4000 || $size[1] > 4000) {
-            return ['success' => false, 'message' => 'Dimensioni immagine non valide: minimo 100x50 px, massimo 4000x4000 px.'];
-        }
-        return ['success' => true, 'ext' => $allowed[$mime]];
     }
 
     public static function saveSecondaryLogo(int $comitatoId, array $file): array {
@@ -222,11 +214,10 @@ class Tenant {
         $targetDir = __DIR__ . '/../assets/image/comitati';
         if (!is_dir($targetDir)) @mkdir($targetDir, 0775, true);
         $old = self::getInfo($comitatoId)['logo_secondario_path'] ?? null;
-        $fileName = 'logo_secondario_' . $comitatoId . '_' . time() . '.' . $valid['ext'];
+        $fileName = 'logo_secondario_' . $comitatoId . '_' . bin2hex(random_bytes(12)) . '.' . $valid['ext'];
         $relPath = 'assets/image/comitati/' . $fileName;
-        if (!move_uploaded_file($file['tmp_name'], $targetDir . '/' . $fileName)) {
-            return ['success' => false, 'message' => 'Impossibile salvare il file nella cartella destinazione.'];
-        }
+        if (!rename($valid['validated']['path'], $targetDir . '/' . $fileName)) { UploadSecurity::cleanup([$valid['quarantine'],$valid['validated']]); return ['success' => false, 'message' => 'Impossibile salvare il file nella cartella destinazione.']; }
+        @chmod($targetDir . '/' . $fileName, 0644); UploadSecurity::cleanup([$valid['quarantine']]);
         try {
             $stmt = DB::pdo()->prepare("INSERT INTO tenant_info (comitato_id, logo_secondario_path, updated_at) VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE logo_secondario_path=VALUES(logo_secondario_path), updated_at=NOW()");
             $stmt->execute([$comitatoId, $relPath]);
@@ -267,30 +258,21 @@ class Tenant {
             @mkdir($targetDir, 0775, true);
         }
 
-        // Delete previous custom logo for this committee if exists
         $currentComitato = self::getById($comitatoId);
-        if ($currentComitato && !empty($currentComitato['logo_path'])) {
-            $oldPath = __DIR__ . '/../' . ltrim($currentComitato['logo_path'], '/\\');
-            if (file_exists($oldPath) && strpos($oldPath, 'assets/image/comitati/') !== false) {
-                @unlink($oldPath);
-            }
-        }
-
-        $fileName = 'logo_' . $comitatoId . '_' . time() . '.' . $ext;
+        $oldPath = ($currentComitato && !empty($currentComitato['logo_path'])) ? __DIR__ . '/../' . ltrim($currentComitato['logo_path'], '/\\') : null;
+        $fileName = 'logo_' . $comitatoId . '_' . bin2hex(random_bytes(12)) . '.' . $ext;
         $destPath = $targetDir . '/' . $fileName;
         $relPath = 'assets/image/comitati/' . $fileName;
 
-        if (!move_uploaded_file($file['tmp_name'], $destPath)) {
-            return ['success' => false, 'message' => 'Impossibile salvare il file nella cartella destinazione.'];
-        }
+        if (!rename($valid['validated']['path'], $destPath)) { UploadSecurity::cleanup([$valid['quarantine'],$valid['validated']]); return ['success' => false, 'message' => 'Impossibile salvare il file nella cartella destinazione.']; }
+        @chmod($destPath, 0644); UploadSecurity::cleanup([$valid['quarantine']]);
 
         try {
             $pdo = DB::pdo();
             $stmt = $pdo->prepare("UPDATE comitati SET logo_path = ? WHERE id = ?");
             $stmt->execute([$relPath, $comitatoId]);
-        } catch (\Throwable $e) {
-            return ['success' => false, 'message' => 'Errore nel salvataggio su database: ' . $e->getMessage()];
-        }
+        } catch (\Throwable $e) { @unlink($destPath); return ['success' => false, 'message' => 'Errore nel salvataggio su database.']; }
+        if ($oldPath && $oldPath !== $destPath && strpos($oldPath, 'assets/image/comitati/') !== false) @unlink($oldPath);
 
         // Update session if editing current active comitato
         if ((int)($_SESSION['comitato_id'] ?? 0) === $comitatoId) {

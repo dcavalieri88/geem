@@ -5,6 +5,7 @@ require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/Tenant.php';
+require_once __DIR__ . '/classes/UploadSecurity.php';
 
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php');
@@ -140,8 +141,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $error = "I campi Nome e Cognome sono obbligatori.";
                     }
                 } elseif ($postAction === 'import_csv') {
-                    if (isset($_FILES['csv_file']) && $_FILES['csv_file']['error'] === UPLOAD_ERR_OK) {
-                        $fileTmpPath = $_FILES['csv_file']['tmp_name'];
+                    $csvUpload=null; try { $csvQuarantine=UploadSecurity::quarantine($_FILES['csv_file'] ?? [], UploadSecurity::defaultQuarantineDir(), 5*1024*1024, ['csv']); $csvUpload=UploadSecurity::validate($csvQuarantine,['csv']); User::audit('upload_accettato','import_csv',null,'CSV validato sha256='.$csvUpload['sha256']); } catch (Throwable $e) { if(isset($csvQuarantine)) UploadSecurity::cleanup([$csvQuarantine]); User::audit('upload_rifiutato','import_csv',null,$e->getMessage()); $error=$e->getMessage(); } if ($csvUpload) {
+                        $fileTmpPath = $csvUpload['path'];
                         if (($handle = fopen($fileTmpPath, 'r')) !== FALSE) {
                             fgetcsv($handle, 1000, ",");
                             $stmt = $pdo->prepare("INSERT INTO volunteers (nome, cognome, data_nascita, codice_fiscale, telefono, email, specializzazione, comitato, patente, matricola, comitato_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -157,10 +158,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     $count++;
                                 }
                             }
-                            fclose($handle);
+                            fclose($handle); UploadSecurity::cleanup([$csvQuarantine]);
                             $message = "Importati $count volontari con successo.";
                         } else {
-                            $error = "Impossibile leggere il file CSV.";
+                            UploadSecurity::cleanup([$csvQuarantine]); $error = "Impossibile leggere il file CSV.";
                         }
                     } else {
                         $error = "Seleziona un file CSV valido.";

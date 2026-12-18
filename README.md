@@ -30,21 +30,29 @@ installazione e selezionare il Comitato su cui operare.
   monouso valido 30 minuti, lo copia dal popup e lo consegna all'utente con
   un canale sicuro. Nessuna pagina SMTP, invio email o richiesta pubblica di
   reset e esposta.
+- Upload protetti senza antivirus: quarantena privata fuori document root,
+  controllo magic bytes/MIME reale ed estensione coerente, immagini
+  decodificate e ricodificate senza metadati, PDF con JavaScript/azioni/file
+  incorporati rifiutati, CSV/JSON validati e limitati, nomi casuali, hash
+  SHA-256 e audit di accettazione/rifiuto.
 
 ## Requisiti
 
 - PHP 8.2 o superiore con estensioni `pdo_mysql`, `mbstring`, `fileinfo`,
-  `json`, `curl`, `dom`, `zip` e `gd` consigliata.
+  `json`, `curl`, `dom`, `zip` e `gd` (necessaria per sanitizzare gli upload immagine); `exif` consigliata per correggere l'orientamento JPG.
 - MySQL 8 oppure MariaDB 10.6 o superiore.
 - Server web Apache o Nginx con HTTPS. Su Apache e fornito `.htaccess`.
 - TCPDF per i PDF: vedi `libs/tcpdf/README.md`.
 - Cartella scrivibile `assets/image/comitati/` per i loghi caricati.
 - Estensione PHP `sodium` consigliata per cifrare i segreti TOTP; in assenza
   viene usato AES-256-GCM tramite OpenSSL.
-- Cartella privata fuori dalla document root per chiave TOTP e allegati di
-  rendicontazione: il codice usa una cartella `geemt-rendicontazione-allegati`
-  tre livelli sopra la cartella applicativa. Verificare permessi `0700` e che
-  non sia raggiungibile via web.
+- Cartella privata fuori dalla document root per chiave TOTP, quarantena
+  upload e allegati di rendicontazione. `GEEM_PRIVATE_DIR`, se impostata,
+  contiene chiave TOTP e `upload-quarantine`; altrimenti la quarantena usa
+  `geem-hub-upload-quarantine` tre livelli sopra la cartella applicativa.
+  Gli allegati usano `geemt-rendicontazione-allegati` tre livelli sopra la
+  cartella applicativa. Verificare permessi `0700` e che nessuna cartella
+  privata sia raggiungibile via web.
 
 ## Installazione
 
@@ -66,7 +74,7 @@ installazione e selezionare il Comitato su cui operare.
    export GEEM_DB_USER=geem_hub
    export GEEM_DB_PASSWORD='password-lunga-e-casuale'
    export GEEM_SALA_TELEFONO='+390000000000' # opzionale, pulsanti chiamata/WhatsApp squadre
-   export GEEM_PRIVATE_DIR='/percorso/privato/geem-hub-private' # opzionale, chiave TOTP fuori document root
+   export GEEM_PRIVATE_DIR='/percorso/privato/geem-hub-private' # opzionale, chiave TOTP e quarantena upload fuori document root
    export GEEM_PUBLIC_BASE_URL='https://example.org/geem-hub' # consigliata, base pubblica per i link reset generati dall'admin
    ```
 
@@ -115,6 +123,15 @@ installazione e selezionare il Comitato su cui operare.
   `geem-hub-private/totp.key` tre livelli sopra la cartella applicativa:
   proteggila con permessi `0600`, includila nei backup cifrati e non
   pubblicarla mai. Senza chiave i segreti TOTP esistenti non sono recuperabili.
+- Upload: ogni file passa prima in quarantena privata fuori document root
+  con nome casuale e permessi restrittivi. Il controllo verifica dimensione
+  reale, estensione, magic bytes e MIME; le immagini vengono decodificate e
+  ricodificate rimuovendo metadati/EXIF, i PDF devono avere struttura valida
+  e non contenere JavaScript, azioni automatiche, file incorporati o
+  cifratura, CSV/JSON hanno limiti di dimensione e struttura. Hash SHA-256
+  e audit registrano accettazione/rifiuto senza contenuti. Questa e
+  validazione strutturale e sanitizzazione, non scansione antivirus: per una
+  protezione antimalware completa integra ClamAV o un servizio equivalente.
 - Aggiorna PHP, MySQL/MariaDB e TCPDF; fai backup cifrati e prova il ripristino.
 - Prima di un uso reale con dati personali o sanitari, completa valutazione
   privacy, ruoli, conservazione, registro trattamenti e procedure di accesso.

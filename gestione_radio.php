@@ -5,6 +5,7 @@ require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/Tenant.php';
+require_once __DIR__ . '/classes/UploadSecurity.php';
 
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php');
@@ -156,8 +157,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $error = "Il Codice Radio è obbligatorio.";
                     }
                 } elseif ($postAction === 'import_csv') {
-                    if (isset($_FILES['csv_file']) && $_FILES['csv_file']['error'] === UPLOAD_ERR_OK) {
-                        $fileTmpPath = $_FILES['csv_file']['tmp_name'];
+                    $csvUpload=null; try { $csvQuarantine=UploadSecurity::quarantine($_FILES['csv_file'] ?? [], UploadSecurity::defaultQuarantineDir(), 5*1024*1024, ['csv']); $csvUpload=UploadSecurity::validate($csvQuarantine,['csv']); User::audit('upload_accettato','import_csv',null,'CSV validato sha256='.$csvUpload['sha256']); } catch (Throwable $e) { if(isset($csvQuarantine)) UploadSecurity::cleanup([$csvQuarantine]); User::audit('upload_rifiutato','import_csv',null,$e->getMessage()); $error=$e->getMessage(); } if ($csvUpload) {
+                        $fileTmpPath = $csvUpload['path'];
                         if (($handle = fopen($fileTmpPath, 'r')) !== FALSE) {
                             fgetcsv($handle, 1000, ",");
                             $stmt = $pdo->prepare("INSERT INTO radio (codice_radio, marca, modello, numero_seriale, stato, note, comitato_id) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE marca = VALUES(marca), modello = VALUES(modello), numero_seriale = VALUES(numero_seriale), stato = VALUES(stato), note = VALUES(note)");
@@ -178,10 +179,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     } catch (Exception $e) {}
                                 }
                             }
-                            fclose($handle);
+                            fclose($handle); UploadSecurity::cleanup([$csvQuarantine]);
                             $message = "Importati/aggiornati $count apparati radio con successo.";
                         } else {
-                            $error = "Impossibile leggere il file CSV.";
+                            UploadSecurity::cleanup([$csvQuarantine]); $error = "Impossibile leggere il file CSV.";
                         }
                     } else {
                         $error = "Seleziona un file CSV valido.";

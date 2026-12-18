@@ -11,7 +11,8 @@ pagina coinvolta, impatto e passaggi minimi di riproduzione senza dati personali
 - HTTPS obbligatorio in produzione.
 - Credenziali database solo in variabili d'ambiente o `config/local.php`
   escluso da Git, con permessi minimi.
-- Allegati di rendicontazione fuori dalla document root, cartelle `0700`.
+- Allegati di rendicontazione e quarantena upload fuori dalla document
+  root, cartelle `0700`, file privati `0600`.
 - Solo `assets/image/comitati/` deve essere scrivibile dal server web.
 - Backup cifrati, fuori dal server applicativo, con ripristino provato.
 - Aggiornamenti regolari di PHP, database, server web e TCPDF.
@@ -41,3 +42,27 @@ pagina coinvolta, impatto e passaggi minimi di riproduzione senza dati personali
   senza codici serve procedura di emergenza lato server, senza bypass web.
 - Chiave TOTP fuori document root (`GEEM_PRIVATE_DIR` o cartella privata
   predefinita), permessi `0600`, backup cifrato e accesso minimo.
+
+## Upload
+
+- Tutti gli upload utente passano da `classes/UploadSecurity.php`: allegati
+  rendicontazione, loghi Comitato/secondario e import CSV/JSON.
+- Il file viene spostato in quarantena privata fuori document root con nome
+  casuale prima della validazione; solo il file validato/sanitizzato viene
+  promosso alla destinazione.
+- Controlli: errore upload, dimensione reale e limite, estensione coerente,
+  magic bytes, MIME reale e hash SHA-256.
+- Immagini JPG/PNG/WEBP: decodifica, limiti dimensioni/pixel e ricodifica con
+  GD, rimuovendo metadati/EXIF e correggendo l'orientamento JPG se `exif` e
+  disponibile. Loghi nuovi con nome casuale; il vecchio logo viene eliminato
+  solo dopo salvataggio riuscito.
+- PDF: header, EOF, `startxref` e xref obbligatori; rifiuto di JavaScript,
+  OpenAction/azioni automatiche, launch, file incorporati, XFA, RichMedia,
+  contenuti multimediali attivi e PDF cifrati, anche negli stream compressi
+  con limite anti decompression bomb.
+- CSV/JSON: contenuto testuale, massimo 5 MB, limiti righe/colonne/celle CSV
+  e profondita JSON; audit di accettazione/rifiuto senza includere contenuti.
+- Limite residuo: senza ClamAV o equivalente non e una scansione antivirus
+  completa, ma validazione strutturale e sanitizzazione. In ambienti con
+  requisiti antimalware, aggiungere scansione in quarantena prima della
+  promozione del file.

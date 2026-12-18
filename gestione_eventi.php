@@ -5,6 +5,7 @@ require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/Tenant.php';
+require_once __DIR__ . '/classes/UploadSecurity.php';
 
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php');
@@ -77,8 +78,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$isAdmin) {
                 $error = "Accesso negato: solo l amministratore può importare gli eventi.";
             } else {
-                if (isset($_FILES['json_file']) && $_FILES['json_file']['error'] === UPLOAD_ERR_OK) {
-                    $fileContent = file_get_contents($_FILES['json_file']['tmp_name']);
+                $jsonUpload=null; try { $jsonQuarantine=UploadSecurity::quarantine($_FILES['json_file'] ?? [], UploadSecurity::defaultQuarantineDir(), 5*1024*1024, ['json']); $jsonUpload=UploadSecurity::validate($jsonQuarantine,['json']); User::audit('upload_accettato','import_evento_json',null,'JSON validato sha256='.$jsonUpload['sha256']); } catch (Throwable $e) { if(isset($jsonQuarantine)) UploadSecurity::cleanup([$jsonQuarantine]); User::audit('upload_rifiutato','import_evento_json',null,$e->getMessage()); $error=$e->getMessage(); } if ($jsonUpload) {
+                    $fileContent = file_get_contents($jsonUpload['path']); UploadSecurity::cleanup([$jsonQuarantine]);
                     $importData = json_decode($fileContent, true);
 
                     if (isset($importData['evento'])) {
