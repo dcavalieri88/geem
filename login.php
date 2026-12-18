@@ -7,6 +7,8 @@ require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/Totp.php';
 require_once __DIR__ . '/classes/PasswordPolicy.php';
+require_once __DIR__ . '/classes/PasswordReset.php';
+PasswordReset::ensureSchema();
 
 $err = '';
 if (!empty($_SESSION['user_id']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -59,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_
         if (!$contextOk) { unset($_SESSION['totp_pending']); $totpPending=false; $err='Credenziali non valide per il contesto selezionato.'; }
         elseif (Totp::verifyLogin((int)$pending['user_id'], $_POST['totp_code'] ?? '')) {
             unset($_SESSION['totp_pending']); session_regenerate_id(true);
-            $_SESSION['user_id']=$pendingUser['id']; $_SESSION['role']=$pendingUser['role_name']; $_SESSION['role_id']=$pendingUser['role_id']; $_SESSION['nome']=$pendingUser['nome']; $_SESSION['cognome']=$pendingUser['cognome'] ?? '';
+            $_SESSION['user_id']=$pendingUser['id']; $_SESSION['session_version']=(int)($pendingUser['session_version'] ?? 1); $_SESSION['role']=$pendingUser['role_name']; $_SESSION['role_id']=$pendingUser['role_id']; $_SESSION['nome']=$pendingUser['nome']; $_SESSION['cognome']=$pendingUser['cognome'] ?? '';
             $_SESSION['account_comitato_id']=$pendingUser['comitato_id']===null?null:(int)$pendingUser['comitato_id'];
             if ($selectedComitato==='admin_generale') { $_SESSION['auth_context']='generale'; $_SESSION['is_general_admin']=true; Tenant::setCurrent(null); }
             else { $_SESSION['auth_context']='comitato'; $_SESSION['is_general_admin']=false; Tenant::setCurrent((int)$selectedComitato); }
@@ -105,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_
             $totpPending=true; User::audit('login_totp_challenge','user',$user['id']);
         } elseif ($user) {
             session_regenerate_id(true);
-            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['user_id'] = $user['id']; $_SESSION['session_version'] = (int)($user['session_version'] ?? 1);
             $_SESSION['role'] = $user['role_name'];
             $_SESSION['role_id'] = $user['role_id'];
             $_SESSION['nome'] = $user['nome'];
@@ -397,7 +399,7 @@ $title = 'Login';
       <div class="tenant-badge" id="tenantBadge">
         Accesso sicuro multi-tenant isolato
       </div>
-      <p class="password-help">Password dimenticata? Rivolgiti a un amministratore GEEM Hub per la reimpostazione.</p>
+      <p class="password-help">Password dimenticata? Contatta un amministratore del tuo Comitato per ricevere un link di reset.</p>
     </form>
     <?php endif; ?>
     <nav class="return-links" aria-label="Collegamenti al sito GEEM">

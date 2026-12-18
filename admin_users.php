@@ -6,6 +6,8 @@ geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/Totp.php';
 require_once __DIR__ . '/classes/PasswordPolicy.php';
+require_once __DIR__ . '/classes/PasswordReset.php';
+PasswordReset::ensureSchema();
 require_once __DIR__ . '/classes/Tenant.php';
 
 if (!isset($_SESSION['user_id']) || !User::isAdmin()) {
@@ -15,6 +17,8 @@ if (!isset($_SESSION['user_id']) || !User::isAdmin()) {
 
 $pdo = DB::pdo();
 $message = '';
+$generatedResetLink = '';
+$generatedResetUsername = '';
 $isGeneralAdmin = User::isGeneralAdmin();
 $activeComitatoId = User::getComitatoId();
 $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll();
@@ -108,6 +112,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         User::audit('user_password_reset', 'user', $userId); }
     } else {
         $message = "Errore: utente non trovato, permessi non autorizzati o password non conforme alla politica.";
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'generate_password_reset') {
+    header('Cache-Control: private, no-store, max-age=0');
+    header('Pragma: no-cache');
+    header('Referrer-Policy: no-referrer');
+    $userId=(int)($_POST['user_id'] ?? 0); $targetUser=$checkUserAccess($userId);
+    if (!$targetUser) $message='Errore: utente non trovato o permessi non autorizzati.';
+    elseif (empty($targetUser['active'])) $message='Utente disattivato: riattivalo prima di generare un link di reset.';
+    else {
+        $result=PasswordReset::generateForUserId($userId,'admin_manual');
+        if (!empty($result['ok'])) { $generatedResetLink=(string)$result['url']; $generatedResetUsername=(string)$result['username']; }
+        else $message=(($result['reason'] ?? '')==='rate_limited' ? 'Troppi link di reset generati per questo utente: riprova tra un ora.' : 'Generazione link di reset non riuscita.');
+        User::audit('password_reset_admin_generate','user',$userId,'result='.($result['reason'] ?? ''));
     }
 }
 
@@ -426,6 +445,41 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
         <?php if ($message !== ''): ?>
             <div class="msg"><?= htmlspecialchars($message) ?></div>
         <?php endif; ?>
+        <?php if ($generatedResetLink !== ''): ?>
+        <div id="generated-reset-overlay" role="dialog" aria-modal="true" aria-labelledby="generated-reset-title" style="position:fixed;inset:0;z-index:3000;background:rgba(15,23,42,.62);display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;">
+            <div style="background:#fff;color:#1d1d1f;width:min(680px,100%);border-radius:16px;padding:24px;box-shadow:0 24px 70px rgba(0,0,0,.35);box-sizing:border-box;">
+                <h2 id="generated-reset-title" style="margin:0 0 10px;">Link reset generato</h2>
+                <p style="margin:0 0 12px;">Utente: <strong><?= htmlspecialchars($generatedResetUsername) ?></strong>. Copia e consegna il link con un canale sicuro. Viene mostrato <strong>una sola volta</strong>, scade tra <strong>30 minuti</strong>, funziona una sola volta e invalida i link precedenti. La 2FA eventualmente attiva resta invariata.</p>
+                <label for="generated-reset-link" style="display:block;font-weight:700;margin-bottom:6px;">Link monouso</label>
+                <input id="generated-reset-link" type="text" readonly autocomplete="off" spellcheck="false" value="<?= htmlspecialchars($generatedResetLink, ENT_QUOTES, 'UTF-8') ?>" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #94a3b8;border-radius:9px;font-size:.92rem;">
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+                    <button type="button" id="copy-generated-reset-link" class="btn">Copia link</button>
+                    <button type="button" id="close-generated-reset-link" class="btn-sm btn-secondary">Chiudi</button>
+                    <span id="copy-generated-reset-status" role="status" aria-live="polite" style="align-self:center;font-weight:700;color:#15803d;"></span>
+                </div>
+            </div>
+        </div>
+        <script>
+        (function(){
+            var overlay=document.getElementById('generated-reset-overlay');
+            var input=document.getElementById('generated-reset-link');
+            var copy=document.getElementById('copy-generated-reset-link');
+            var close=document.getElementById('close-generated-reset-link');
+            var status=document.getElementById('copy-generated-reset-status');
+            function closeModal(){ if(input) input.value=''; if(overlay) overlay.remove(); }
+            if(copy&&input){ copy.addEventListener('click',function(){
+                function done(){ status.textContent='Link copiato.'; }
+                function fallback(){ input.focus(); input.select(); try{document.execCommand('copy');done();}catch(e){status.textContent='Seleziona e copia manualmente il link.';} }
+                if(navigator.clipboard&&window.isSecureContext){ navigator.clipboard.writeText(input.value).then(done).catch(fallback); } else fallback();
+            }); }
+            if(close) close.addEventListener('click',closeModal);
+            if(overlay) overlay.addEventListener('click',function(e){ if(e.target===overlay) closeModal(); });
+            document.addEventListener('keydown',function(e){ if(e.key==='Escape') closeModal(); });
+            if(input){ input.focus(); input.select(); }
+        })();
+        </script>
+        <?php endif; ?>
+
 
         <div class="card-panel">
             <table class="table-custom">
@@ -485,6 +539,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                                         <button type="submit" class="btn-sm btn-warning">Cambia</button>
                                     </form>
 
+                                    <?php if (!empty($u['active'])): ?><form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Generare un nuovo link reset monouso valido 30 minuti? I link precedenti saranno invalidati.');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="generate_password_reset"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm" style="background:#7c3aed;color:#fff;border:none;cursor:pointer;">Genera link reset</button></form><?php else: ?><button type="button" class="btn-sm btn-2fa-disabled" disabled title="Utente disattivato">Genera link reset</button><?php endif; ?>
                                     <form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Impostare cambio password obbligatorio al prossimo accesso per compromissione o sospetto?');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="force_password_change"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm btn-warning">Forza cambio password</button></form>
 <?php if (!empty($totpEnabledMap[(int)$u['id']]) && (int)$u['id'] !== (int)$_SESSION['user_id']): ?>
 <form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Azzerare autenticazione a due fattori per questo utente? Dovra riattivarla dal suo profilo.');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="reset_totp"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm btn-2fa-reset" title="Disattiva la 2FA di questo utente">Azzera 2FA</button></form>

@@ -126,6 +126,33 @@ function geem_session_start(): void {
         }
     }
 
+    if (!empty($_SESSION['user_id'])) {
+        try {
+            require_once __DIR__ . '/../config/database.php';
+            $col = DB::pdo()->query("SHOW COLUMNS FROM users LIKE 'session_version'");
+            if ($col && $col->fetch()) {
+                $stmt = DB::pdo()->prepare('SELECT session_version, active FROM users WHERE id = ?');
+                $stmt->execute([(int)$_SESSION['user_id']]);
+                $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                if (!$row || empty($row['active']) || !isset($_SESSION['session_version']) || (int)$_SESSION['session_version'] !== (int)$row['session_version']) {
+                    $_SESSION = [];
+                    if (ini_get('session.use_cookies')) {
+                        $params = session_get_cookie_params();
+                        setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'] ?? '', !empty($params['secure']), !empty($params['httponly']));
+                    }
+                    session_destroy();
+                    $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
+                    if (!in_array($script, ['login.php','reset_password.php'], true)) {
+                        header('Location: login.php?timeout=1'); exit;
+                    }
+                    session_start();
+                    geem_csrf_token();
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('GEEM verifica versione sessione non riuscita: ' . $e->getMessage());
+        }
+    }
     if (!empty($_SESSION['user_id']) && !empty($_SESSION['must_change_password'])) {
         $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
         if (!in_array($script, ['cambia_password.php','logout.php','login.php'], true)) { header('Location: cambia_password.php'); exit; }

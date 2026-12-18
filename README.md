@@ -26,6 +26,10 @@ installazione e selezionare il Comitato su cui operare.
   mostrato a video, scadenza configurazione 5 minuti con conto alla rovescia,
   8 codici di recupero monouso, link ufficiali Google/Microsoft Authenticator
   e azzeramento 2FA da Gestione Utenti.
+- Reset password manuale: l'amministratore genera da Gestione Utenti un link
+  monouso valido 30 minuti, lo copia dal popup e lo consegna all'utente con
+  un canale sicuro. Nessuna pagina SMTP, invio email o richiesta pubblica di
+  reset e esposta.
 
 ## Requisiti
 
@@ -63,6 +67,7 @@ installazione e selezionare il Comitato su cui operare.
    export GEEM_DB_PASSWORD='password-lunga-e-casuale'
    export GEEM_SALA_TELEFONO='+390000000000' # opzionale, pulsanti chiamata/WhatsApp squadre
    export GEEM_PRIVATE_DIR='/percorso/privato/geem-hub-private' # opzionale, chiave TOTP fuori document root
+   export GEEM_PUBLIC_BASE_URL='https://example.org/geem-hub' # consigliata, base pubblica per i link reset generati dall'admin
    ```
 
    In alternativa copia `config/local.example.php` in `config/local.php` e
@@ -96,6 +101,13 @@ installazione e selezionare il Comitato su cui operare.
   parole prevedibili/username e riuso ultime 5 password. Nessuna scadenza
   periodica: cambio obbligatorio al primo accesso, dopo reset amministratore
   o in caso di compromissione/sospetto. Blocco tentativi e audit attivi.
+- Reset password solo manuale: link casuale monouso di 30 minuti generato da
+  un amministratore autorizzato, mostrato una sola volta in popup con pulsante
+  copia, salvato nel database solo come hash e registrato in audit senza il
+  link. Un nuovo link invalida i precedenti; dopo il reset le sessioni
+  esistenti vengono invalidate e la 2FA eventualmente attiva resta richiesta.
+  Imposta `GEEM_PUBLIC_BASE_URL` con l'URL HTTPS pubblico dell'applicazione
+  per evitare di derivare host e percorso dalla richiesta corrente.
 - TOTP facoltativo per ogni utente e fortemente consigliato ad amministratori
   e super admin. Il QR di configurazione scade dopo 5 minuti; i codici di
   recupero sono mostrati una sola volta e salvati come hash. La chiave di
