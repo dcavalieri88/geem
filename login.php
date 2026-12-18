@@ -1,0 +1,409 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-only
+// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
+require_once __DIR__ . '/classes/Security.php';
+geem_session_start();
+require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/Tenant.php';
+
+$err = '';
+if (!empty($_SESSION['user_id']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    header('Location: dashboard.php');
+    exit;
+}
+if (isset($_GET['csrf'])) {
+    $err = 'La pagina di accesso era scaduta. Inserisci di nuovo le credenziali.';
+}
+if (isset($_GET['timeout'])) {
+    $err = 'Sessione scaduta per inattivita. Accedi di nuovo.';
+}
+$msg = '';
+
+if (!function_exists('e')) {
+    function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+}
+
+if (isset($_GET['logout'])) {
+    $msg = 'Disconnessione effettuata con successo.';
+}
+
+$comitati = Tenant::getAll();
+
+// Determine selected comitato
+$selectedComitato = $_POST['comitato_id'] ?? $_GET['comitato'] ?? $_COOKIE['geem_last_comitato'] ?? '';
+
+// Build map of logo URLs for JS dynamic logo update
+$comitatiLogos = [
+    'admin_generale' => Tenant::DEFAULT_LOGO
+];
+foreach ($comitati as $c) {
+    $comitatiLogos[(string)$c['id']] = Tenant::logoPathFromRow($c);
+}
+
+// Current logo to display
+$currentLogo = Tenant::DEFAULT_LOGO;
+if ($selectedComitato !== '' && isset($comitatiLogos[(string)$selectedComitato])) {
+    $currentLogo = $comitatiLogos[(string)$selectedComitato];
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $selectedComitato = trim($_POST['comitato_id'] ?? '');
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
+
+    $validComitatoIds = array_map(static fn($c) => (string)(int)$c['id'], $comitati);
+    $isGeneralContext = ($selectedComitato === 'admin_generale');
+    $isCommitteeContext = in_array($selectedComitato, $validComitatoIds, true);
+    if (!$isGeneralContext && !$isCommitteeContext) {
+        if ($username !== '') {
+            User::recordLoginAttempt($username, false);
+            User::audit('login_failed', 'user', $username, 'contesto=non_valido');
+        }
+        $err = 'Credenziali non valide per il contesto selezionato.';
+    } elseif ($username === '' || $password === '') {
+        $err = 'Compila tutti i campi obbligatori.';
+    } elseif (User::loginIsLocked($username)) {
+        User::audit('login_locked', 'user', $username, 'contesto=' . ($isGeneralContext ? 'generale' : 'comitato:' . $selectedComitato));
+        $err = 'Troppi tentativi di accesso non riusciti. Riprova tra 15 minuti.';
+        $user = null;
+    } else {
+        $comitatoIdParam = ($selectedComitato === 'admin_generale') ? null : (int)$selectedComitato;
+        $user = User::authenticate($username, $password, $comitatoIdParam);
+        User::recordLoginAttempt($username, (bool)$user);
+        if ($user) {
+            session_regenerate_id(true);
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['role'] = $user['role_name'];
+            $_SESSION['role_id'] = $user['role_id'];
+            $_SESSION['nome'] = $user['nome'];
+            $_SESSION['cognome'] = $user['cognome'] ?? '';
+
+            $_SESSION['account_comitato_id'] = $user['comitato_id'] === null ? null : (int)$user['comitato_id'];
+            if ($comitatoIdParam === null) {
+                $_SESSION['auth_context'] = 'generale';
+                $_SESSION['is_general_admin'] = true;
+                Tenant::setCurrent(null);
+            } else {
+                $_SESSION['auth_context'] = 'comitato';
+                $_SESSION['is_general_admin'] = false;
+                Tenant::setCurrent($comitatoIdParam);
+            }
+            $_SESSION['login_time'] = time();
+            $_SESSION['last_activity'] = time();
+            unset($_SESSION['csrf_token']);
+            User::audit('login_success', 'user', $user['id']);
+
+            // Save choice in cookie for 30 days
+            setcookie('geem_last_comitato', $selectedComitato, time() + 3600 * 24 * 30, '/');
+
+            header('Location: dashboard.php');
+            exit;
+        } elseif ($err === '') {
+            unset($_SESSION['user_id'], $_SESSION['role'], $_SESSION['role_id'], $_SESSION['nome'], $_SESSION['cognome'], $_SESSION['account_comitato_id'], $_SESSION['auth_context'], $_SESSION['is_general_admin'], $_SESSION['comitato_id'], $_SESSION['comitato_nome'], $_SESSION['comitato_logo'], $_SESSION['login_time'], $_SESSION['last_activity']);
+            User::audit('login_failed', 'user', $username, 'contesto=' . ($isGeneralContext ? 'generale' : 'comitato:' . $selectedComitato));
+            $err = 'Credenziali non valide per il contesto selezionato.';
+        }
+    }
+}
+
+$title = 'Login';
+?>
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><?= e($title) ?> • GEEM Hub</title>
+  <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261218loginmobile1">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: linear-gradient(135deg, #E30613 0%, #b2040f 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      color: #333;
+    }
+
+    .login-card {
+      background: #fff;
+      width: 100%;
+      max-width: 440px;
+      border-radius: 16px;
+      padding: 32px 28px;
+      box-shadow: 0 15px 35px rgba(0,0,0,0.22);
+      text-align: center;
+      animation: fadeIn 0.3s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .logo-container {
+      min-height: 85px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+
+    .logo {
+      display: block;
+      margin: 0 auto;
+      max-width: 250px;
+      max-height: 90px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      transition: all 0.25s ease;
+    }
+
+    h1 { 
+      font-size: 1.25rem; 
+      font-weight: 700; 
+      margin-bottom: 4px; 
+      color: #1d1d1f; 
+    }
+
+    .subtitle {
+      font-size: 0.85rem;
+      color: #86868b;
+      margin-bottom: 16px;
+    }
+
+    .msg { 
+      margin: 10px 0 14px; 
+      font-size: 0.9rem; 
+      padding: 8px 12px; 
+      border-radius: 8px; 
+      text-align: left;
+    }
+    .msg.err { 
+      color: #b2040f; 
+      background: #fdf2f2; 
+      border: 1px solid #f9d2d2; 
+    }
+    .msg.ok { 
+      color: #155724; 
+      background: #d4edda; 
+      border: 1px solid #c3e6cb; 
+    }
+
+    .form-group { 
+      text-align: left; 
+      margin-bottom: 14px; 
+    }
+    .form-group label { 
+      font-size: 0.85rem; 
+      font-weight: 600; 
+      margin-bottom: 5px; 
+      display: block; 
+      color: #1d1d1f; 
+    }
+
+    .form-control {
+      width: 100%;
+      border: 1px solid #ccd0d5;
+      border-radius: 8px;
+      padding: 0.65rem 0.8rem;
+      font-size: 0.95rem;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      background: #fff;
+    }
+    .form-control:focus { 
+      outline: none; 
+      border-color: #E30613; 
+      box-shadow: 0 0 0 3px rgba(227, 6, 19, 0.15); 
+    }
+
+    .comitato-select {
+      font-weight: 600;
+      color: #1d1d1f;
+      background-color: #fbfbfd;
+      border: 1.5px solid #d2d2d7;
+    }
+
+    .btn-geem {
+      width: 100%;
+      border: 0;
+      border-radius: 8px;
+      background: #E30613;
+      color: #fff;
+      padding: 0.8rem;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 6px;
+      transition: background 0.2s, transform 0.1s;
+    }
+    .btn-geem:hover { background: #b2040f; }
+    .btn-geem:active { transform: scale(0.99); }
+
+    .tenant-badge {
+      display: inline-block;
+      margin-top: 10px;
+      font-size: 0.78rem;
+      color: #6e6e73;
+      background: #f5f5f7;
+      padding: 3px 8px;
+      border-radius: 12px;
+    }
+    .actions { margin-top: 10px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    .password-help { margin-top: 14px; color: #4b5563; font-size: .88rem; line-height: 1.45; text-align: center; }
+    .link { color: #E30613; text-decoration: none; font-size: .9rem; }
+    .link:hover { text-decoration: underline; }
+
+    @media (max-width: 768px) {
+      html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
+      body { min-height: 100dvh; padding: 12px; align-items: center; justify-content: flex-start; }
+      .login-card { width: calc(100vw - 24px); max-width: 430px; margin: 0 auto; padding: 20px 18px 22px; overflow: visible; }
+      .logo-container { min-height: 0; margin-bottom: 10px; }
+      .logo { max-width: min(190px, 62vw); max-height: 92px; margin-bottom: 0; }
+      h1 { font-size: 1.28rem; line-height: 1.25; margin-bottom: 5px; overflow-wrap: break-word; }
+      .subtitle { font-size: .95rem; line-height: 1.35; margin-bottom: 18px; overflow-wrap: break-word; }
+      .form-group { width: 100%; margin-bottom: 13px; }
+      .form-group label { font-size: .95rem; line-height: 1.3; margin-bottom: 6px; }
+      .form-control { width: 100%; min-height: 50px; padding: .72rem .85rem; font-size: 16px; }
+      .form-control::placeholder { font-size: 15px; opacity: 1; }
+      #togglePassword { min-height: 44px; font-size: .95rem; }
+      .btn-geem { width: 100%; min-height: 54px; font-size: 1.05rem; }
+      .tenant-badge { display: block; width: 100%; margin-top: 12px; padding: 7px 10px; font-size: .85rem; line-height: 1.35; }
+      .password-help { font-size: .92rem; }
+      .comitato-autocomplete, .comitato-suggestions { width: 100%; max-width: 100%; }
+    }
+    @media (max-width: 430px) {
+      body { padding: 10px; }
+      .login-card { width: calc(100vw - 20px); padding: 18px 16px 20px; border-radius: 18px; }
+    }
+
+
+    .return-links { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; padding-top:16px; border-top:1px solid #e5e7eb; }
+    .return-links a { display:flex; align-items:center; justify-content:center; min-height:44px; padding:9px 10px; border:1px solid #d2d2d7; border-radius:9px; background:#fff; color:#b2040f; font-size:.92rem; font-weight:700; line-height:1.25; text-align:center; text-decoration:none; overflow-wrap:anywhere; }
+    .return-links a:hover, .return-links a:focus-visible { border-color:#E30613; background:#fff5f5; outline:none; }
+    @media (max-width: 380px) { .return-links { grid-template-columns:1fr; } }
+
+    /* Accessibilità */
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  </style>
+</head>
+<body>
+
+  <div class="login-card" role="dialog" aria-label="Accesso GEEM Hub">
+    <div class="logo-container">
+      <img id="loginLogo" src="<?= e($currentLogo) ?>" alt="Logo Comitato" class="logo">
+    </div>
+
+    <h1>GEEM Hub</h1>
+    <div class="subtitle" id="comitatoSubtitle">
+      <?= ($selectedComitato === 'admin_generale') ? 'Accesso Amministrazione Generale' : 'Piattaforma Operativa Locale' ?>
+    </div>
+
+    <div aria-live="polite">
+      <?php if (!empty($msg)): ?>
+        <div class="msg ok"><?= e($msg) ?></div>
+      <?php endif; ?>
+      <?php if (!empty($err)): ?>
+        <div class="msg err"><?= e($err) ?></div>
+      <?php endif; ?>
+    </div>
+
+    <form method="post" novalidate id="loginForm">
+      <!-- Scelta Comitato Obbligatoria prima di accedere -->
+      <div class="form-group">
+        <label for="comitato_search">1. Scegli il tuo Comitato</label>
+        <input id="comitato_search" type="search" class="form-control" placeholder="Scrivi una parte del nome" autocomplete="off" data-comitato-target="comitato_id" aria-label="Cerca Comitato scrivendo anche solo una parte del nome">
+        <select id="comitato_id" name="comitato_id" class="form-control comitato-select" required onchange="onComitatoChange(this.value)">
+          <option value="">-- Seleziona il Comitato da utilizzare --</option>
+          <optgroup label="Amministrazione Centrale">
+            <option value="admin_generale" <?= ($selectedComitato === 'admin_generale') ? 'selected' : '' ?>>
+              Amministrazione Generale (Super Admin)
+            </option>
+          </optgroup>
+          <optgroup label="Comitati Territoriali (<?= count($comitati) ?>)">
+            <?php foreach ($comitati as $c): ?>
+              <option value="<?= (int)$c['id'] ?>" <?= ((string)$selectedComitato === (string)$c['id']) ? 'selected' : '' ?>>
+                <?= e($c['nome']) ?>
+              </option>
+            <?php endforeach; ?>
+          </optgroup>
+        </select>
+      </div>
+
+<?= geem_csrf_field() ?>
+      <div class="form-group">
+        <label for="username">2. Email o Username</label>
+        <input id="username" name="username" type="text" class="form-control" required
+               placeholder="admin o username"
+               autocomplete="username">
+      </div>
+
+      <div class="form-group">
+        <label for="password">3. Password</label>
+        <input id="password" name="password" type="password" class="form-control" required
+               placeholder="••••••••"
+               autocomplete="current-password">
+        <button type="button" class="link" id="togglePassword" aria-controls="password"
+                style="background:none;border:0;padding:6px 0;cursor:pointer;">Mostra password</button>
+      </div>
+
+      <button class="btn-geem" type="submit" aria-label="Accedi">Accedi a GEEM Hub</button>
+      <div class="tenant-badge" id="tenantBadge">
+        Accesso sicuro multi-tenant isolato
+      </div>
+      <p class="password-help">Password dimenticata? Rivolgiti a un amministratore GEEM Hub per la reimpostazione.</p>
+    </form>
+    <nav class="return-links" aria-label="Collegamenti al sito GEEM">
+      <a href="../">Torna al sito</a>
+      <a href="../accesso.html">Pagina accesso</a>
+    </nav>
+  </div>
+
+  <script>
+    const logosMap = <?= json_encode($comitatiLogos) ?>;
+
+    function onComitatoChange(val) {
+      const logoImg = document.getElementById('loginLogo');
+      const subtitle = document.getElementById('comitatoSubtitle');
+      const select = document.getElementById('comitato_id');
+      const selectedText = select.options[select.selectedIndex]?.text || '';
+
+      if (val && logosMap[val]) {
+        logoImg.src = logosMap[val];
+      } else {
+        logoImg.src = 'assets/image/logo-geem-default.png';
+      }
+
+      if (val === 'admin_generale') {
+        subtitle.textContent = 'Accesso Amministrazione Generale';
+      } else if (val && selectedText) {
+        subtitle.textContent = 'Comitato di ' + selectedText;
+      } else {
+        subtitle.textContent = 'Piattaforma Operativa Locale';
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const sel = document.getElementById('comitato_id').value;
+      if (sel) onComitatoChange(sel);
+    });
+  </script>
+<script>
+document.getElementById('togglePassword')?.addEventListener('click', function () {
+  const input = document.getElementById('password');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  this.textContent = show ? 'Nascondi password' : 'Mostra password';
+  input.focus();
+});
+</script>
+<script src="assets/comitato-autocomplete.js?v=20261218loginmobile1" defer></script>
+</body>
+</html>

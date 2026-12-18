@@ -1,0 +1,112 @@
+# GEEM Hub
+
+GEEM Hub e una piattaforma operativa web multitenant, gratuita e open source,
+per comitati territoriali di soccorso e assistenza. Ogni Comitato lavora nel
+proprio spazio isolato; l'Amministrazione Generale puo gestire l'intera
+installazione e selezionare il Comitato su cui operare.
+
+## Funzioni principali
+
+- Dashboard operativa e rubrica urgenze per Comitato.
+- Eventi, brogliaccio, squadre, volontari, pasti e pernottamenti.
+- Mezzi, radio, tracciamento squadre e mappa.
+- Magazzino, seriali, DDT, rientri, manutenzioni e rettifiche.
+- Censimento popolazione e strutture di accoglienza.
+- Posto Medico Avanzato (PMA), diario clinico e prescrizioni.
+- Rendicontazione ordinaria ed eventi, donazioni, budget, allegati privati,
+  grafici ed esportazioni CSV/PDF.
+- Identita Comitato: loghi caricati dall'admin locale, intestazione fiscale e
+  PDF personalizzati con i dati del Comitato proprietario.
+- Utenti e ruoli: Amministratore, Responsabile emergenze, Operatore e Sola
+  lettura. Gli admin Comitato restano bloccati nel proprio Comitato; solo il
+  super admin puo cambiare Comitato.
+- Audit, archivio recuperabile e ricerca con filtri e paginazione.
+
+## Requisiti
+
+- PHP 8.2 o superiore con estensioni `pdo_mysql`, `mbstring`, `fileinfo`,
+  `json`, `curl`, `dom`, `zip` e `gd` consigliata.
+- MySQL 8 oppure MariaDB 10.6 o superiore.
+- Server web Apache o Nginx con HTTPS. Su Apache e fornito `.htaccess`.
+- TCPDF per i PDF: vedi `libs/tcpdf/README.md`.
+- Cartella scrivibile `assets/image/comitati/` per i loghi caricati.
+- Cartella privata fuori dalla document root per gli allegati di
+  rendicontazione: il codice usa una cartella `geemt-rendicontazione-allegati`
+  tre livelli sopra la cartella applicativa. Verificare permessi `0700` e che
+  non sia raggiungibile via web.
+
+## Installazione
+
+1. Clona o copia il repository nella cartella pubblica dell'applicazione.
+2. Crea un database MySQL vuoto e un utente dedicato con permessi solo su quel
+   database.
+3. Importa lo schema:
+
+   ```bash
+   mysql -u geem_hub -p geem_hub < database/schema.sql
+   ```
+
+4. Configura le credenziali con variabili d'ambiente:
+
+   ```bash
+   export GEEM_DB_HOST=localhost
+   export GEEM_DB_PORT=3306
+   export GEEM_DB_NAME=geem_hub
+   export GEEM_DB_USER=geem_hub
+   export GEEM_DB_PASSWORD='password-lunga-e-casuale'
+   export GEEM_SALA_TELEFONO='+390000000000' # opzionale, pulsanti chiamata/WhatsApp squadre
+   ```
+
+   In alternativa copia `config/local.example.php` in `config/local.php` e
+   compilalo sul server. `config/local.php` e escluso da Git e non va mai
+   pubblicato.
+
+5. Installa TCPDF in `libs/tcpdf/` come indicato in `libs/tcpdf/README.md`.
+6. Rendi scrivibile dal server web solo `assets/image/comitati/` e prepara la
+   cartella privata degli allegati fuori dalla document root.
+7. Crea il primo super admin da riga di comando:
+
+   ```bash
+   GEEM_ADMIN_USERNAME=admin \
+   GEEM_ADMIN_PASSWORD='password-lunga-e-casuale' \
+   GEEM_ADMIN_NAME='Amministratore' \
+   GEEM_ADMIN_SURNAME='Generale' \
+   GEEM_ADMIN_EMAIL='admin@example.org' \
+   php tools/create-super-admin.php
+   ```
+
+8. Accedi da `login.php`, seleziona **Amministrazione Generale (Super Admin)**,
+   crea i Comitati e i rispettivi admin. Ogni admin Comitato potra poi caricare
+   loghi e intestazione fiscale da **Identita Comitato**.
+
+## Sicurezza
+
+- Servi l'applicazione solo via HTTPS.
+- Non committare mai `config/local.php`, dump, log, upload o allegati.
+- Tieni database, allegati privati e backup fuori dalla document root.
+- Usa password lunghe e uniche; le password applicative sono salvate con
+  `password_hash`.
+- Aggiorna PHP, MySQL/MariaDB e TCPDF; fai backup cifrati e prova il ripristino.
+- Prima di un uso reale con dati personali o sanitari, completa valutazione
+  privacy, ruoli, conservazione, registro trattamenti e procedure di accesso.
+  GEEM Hub non sostituisce le procedure dell'organizzazione che lo installa.
+- Segnalazioni di sicurezza: vedi `SECURITY.md`.
+
+## Servizi esterni opzionali
+
+Alcune viste caricano librerie e mappe da CDN e servizi pubblici: Bootstrap
+Icons, Leaflet, OpenStreetMap/Nominatim, Open-Meteo e link a Google Maps o
+WhatsApp. Chi installa GEEM Hub deve verificarne termini, privacy e
+disponibilita, oppure sostituirli con copie locali. Vedi `NOTICE.md`.
+
+## Licenza
+
+GEEM Hub e distribuito con licenza **GNU Affero General Public License v3.0
+only** (`AGPL-3.0-only`). Il testo completo e in `LICENSE`.
+
+Chi modifica GEEM Hub e lo offre come servizio tramite rete deve offrire agli
+utenti remoti il codice sorgente corrispondente della versione modificata,
+come richiesto dalla sezione 13 della AGPL.
+
+Dipendenze e servizi di terze parti restano soggetti alle rispettive licenze e
+condizioni: vedi `NOTICE.md`.

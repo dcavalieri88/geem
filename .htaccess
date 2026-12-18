@@ -1,0 +1,10 @@
+# GEEM Hub - protezioni Apache di base
+Options -Indexes
+
+<FilesMatch "^(local\.php|\.env.*|.*\.(sql|log|bak|old|orig|zip|tgz|tar\.gz))$">
+  Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteRule ^(config|database|tools)/ - [F,L]
+RewriteRule ^assets/image/comitati/.*\.(php|phtml|phar|cgi|pl|py|sh)$ - [F,L]

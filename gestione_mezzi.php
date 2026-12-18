@@ -1,0 +1,601 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-only
+// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
+require_once __DIR__ . '/classes/Security.php';
+geem_session_start();
+require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/Tenant.php';
+
+if (!isset($_SESSION['user_id'])) {
+    header('Location: login.php');
+    exit;
+}
+
+if (isset($_GET['action']) && in_array($_GET['action'], ['export_csv', 'export_pdf'], true) && User::isReadOnly()) {
+    http_response_code(403);
+    exit('Accesso negato: esportazione non disponibile per il ruolo sola lettura.');
+}
+
+$pdo = DB::pdo();
+$activeTenantId = Tenant::getCurrentId() ?? 1;
+$activeTenantName = Tenant::getCurrentName();
+$message = '';
+$error = '';
+
+$isVolunteer = User::isVolunteer();
+$canModify = User::canUpdate();
+$canCreate = !$isVolunteer && User::canCreate();
+
+try {
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS mezzi (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tipo_mezzo VARCHAR(100) NOT NULL,
+            sigla_radio VARCHAR(50) NOT NULL UNIQUE,
+            targa VARCHAR(20) DEFAULT NULL,
+            stato ENUM('Disponibile', 'Non disponibile') DEFAULT 'Disponibile',
+            note TEXT DEFAULT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ");
+} catch (Exception $e) {
+    $error = "Errore critico nella tabella mezzi: " . $e->getMessage();
+}
+
+try {
+    $pdo->exec("ALTER TABLE mezzi ADD COLUMN IF NOT EXISTS stato ENUM('Disponibile', 'Non disponibile') DEFAULT 'Disponibile'");
+} catch (Exception $e) {}
+
+if (isset($_GET['action']) && $_GET['action'] === 'export_csv') {
+    User::audit('mezzi_export_csv', 'mezzi');
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename=flotta_mezzi_' . date('Y-m-d') . '.csv');
+    $output = fopen('php://output', 'w');
+    fputcsv($output, ['Tipo Mezzo', 'Sigla Radio', 'Targa', 'Stato', 'Note']);
+    if (!User::isGeneralAdmin() || Tenant::getCurrentId() !== null) {
+        $stCsv = $pdo->prepare("SELECT tipo_mezzo, sigla_radio, targa, stato, note FROM mezzi WHERE comitato_id = ? AND archived_at IS NULL ORDER BY sigla_radio ASC");
+        $stCsv->execute([$activeTenantId]);
+        $mezziCsv = $stCsv->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $mezziCsv = $pdo->query("SELECT tipo_mezzo, sigla_radio, targa, stato, note FROM mezzi WHERE archived_at IS NULL ORDER BY sigla_radio ASC")->fetchAll(PDO::FETCH_ASSOC);
+    }
+    foreach ($mezziCsv as $row) {
+        fputcsv($output, $row);
+    }
+    fclose($output);
+    exit;
+}
+
+if (isset($_GET['action']) && $_GET['action'] === 'export_pdf') {
+    User::audit('mezzi_export_pdf', 'mezzi');
+    if (ob_get_length()) {
+        ob_clean();
+    }
+
+    require_once __DIR__ . '/classes/GeemPdf.php';
+
+    $pdf = new GeemPdf('P', 'Gestione Mezzi', [
+        'titolo_intestazione' => 'Gestione Mezzi e Flotta Operativa',
+        'margine_superiore' => 55,
+    ]);
+    $pdf->setIntestazioneTabella(['Sigla Radio', 'Tipologia', 'Targa', 'Stato', 'Note'], [30, 45, 25, 30, 60], 8.5);
+
+    $pdf->AddPage();
+    $pdf->SetFont('helvetica', '', 8.5);
+
+    if (!User::isGeneralAdmin() || Tenant::getCurrentId() !== null) {
+        $stPdf = $pdo->prepare("SELECT * FROM mezzi WHERE comitato_id = ? AND archived_at IS NULL ORDER BY sigla_radio ASC");
+        $stPdf->execute([$activeTenantId]);
+        $mezziPdf = $stPdf->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $mezziPdf = $pdo->query("SELECT * FROM mezzi WHERE archived_at IS NULL ORDER BY sigla_radio ASC")->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    $w = [30, 45, 25, 30, 60];
+    $rowH = 8;
+
+    if (!empty($mezziPdf)) {
+        foreach ($mezziPdf as $m) {
+            $pdf->SetX(10);
+            $pdf->SetDrawColor(150, 150, 150);
+            $pdf->SetLineWidth(0.3);
+
+            $pdf->Cell($w[0], $rowH, $m['sigla_radio'], 1, 0, 'C', false, '', 0, false, 'M', 'M');
+            $pdf->Cell($w[1], $rowH, $m['tipo_mezzo'], 1, 0, 'L', false, '', 0, false, 'M', 'M');
+            $pdf->Cell($w[2], $rowH, $m['targa'] ?: '—', 1, 0, 'C', false, '', 0, false, 'M', 'M');
+            $pdf->Cell($w[3], $rowH, $m['stato'] ?? 'Disponibile', 1, 0, 'C', false, '', 0, false, 'M', 'M');
+            $pdf->Cell($w[4], $rowH, $m['note'] ?: '—', 1, 0, 'L', false, '', 0, false, 'M', 'M');
+            $pdf->Ln();
+        }
+    } else {
+        $pdf->SetX(10);
+        $pdf->Cell(array_sum($w), 8, 'Nessun mezzo trovato', 1, 1, 'C');
+    }
+
+    $pdf->Output('flotta_mezzi_' . date('Y-m-d') . '.pdf', 'D');
+    exit;
+}
+
+$action = $_GET['action'] ?? 'index';
+$editId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if ($isVolunteer) {
+        $error = "Accesso negato: il tuo profilo è in sola lettura.";
+    } else {
+        $postAction = $_POST['action'] ?? '';
+        
+        if ($postAction === 'crea' || $postAction === 'import_csv') {
+            if (!$canCreate) {
+                $error = "Non hai i permessi necessari per inserire o importare nuovi mezzi.";
+            } else {
+                if ($postAction === 'crea') {
+                    $tipoMezzo = trim($_POST['tipo_mezzo'] ?? '');
+                    $siglaRadio = trim($_POST['sigla_radio'] ?? '');
+                    $targa = trim($_POST['targa'] ?? '');
+                    $stato = trim($_POST['stato'] ?? 'Disponibile');
+                    $note = trim($_POST['note'] ?? '');
+
+                    if ($tipoMezzo !== '' && $siglaRadio !== '') {
+                        $stmt = $pdo->prepare("INSERT INTO mezzi (tipo_mezzo, sigla_radio, targa, stato, note, comitato_id) VALUES (?, ?, ?, ?, ?, ?)");
+                        try {
+                            $stmt->execute([$tipoMezzo, $siglaRadio, $targa, $stato, $note, $activeTenantId]);
+                            $message = "Mezzo censito con successo.";
+                        } catch (Exception $e) {
+                            $error = "Errore: sigla radio già esistente per questo comitato.";
+                        }
+                    } else {
+                        $error = "I campi Tipo Mezzo e Sigla Radio sono obbligatori.";
+                    }
+                } elseif ($postAction === 'import_csv') {
+                    if (isset($_FILES['csv_file']) && $_FILES['csv_file']['error'] === UPLOAD_ERR_OK) {
+                        $fileTmpPath = $_FILES['csv_file']['tmp_name'];
+                        if (($handle = fopen($fileTmpPath, 'r')) !== FALSE) {
+                            fgetcsv($handle, 1000, ",");
+                            $stmt = $pdo->prepare("INSERT INTO mezzi (tipo_mezzo, sigla_radio, targa, stato, note, comitato_id) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE tipo_mezzo = VALUES(tipo_mezzo), targa = VALUES(targa), stato = VALUES(stato), note = VALUES(note)");
+                            $count = 0;
+                            while (($data = fgetcsv($handle, 1000, ",")) !== FALSE) {
+                                if (count($data) >= 2 && !empty($data[0]) && !empty($data[1])) {
+                                    try {
+                                        $stmt->execute([
+                                            trim($data[0]), 
+                                            trim($data[1]), 
+                                            trim($data[2] ?? ''), 
+                                            trim($data[3] ?? 'Disponibile'), 
+                                            trim($data[4] ?? ''),
+                                            $activeTenantId
+                                        ]);
+                                        $count++;
+                                    } catch (Exception $e) {}
+                                }
+                            }
+                            fclose($handle);
+                            $message = "Importati/aggiornati $count mezzi con successo.";
+                        } else {
+                            $error = "Impossibile leggere il file CSV.";
+                        }
+                    } else {
+                        $error = "Seleziona un file CSV valido.";
+                    }
+                }
+            }
+        } elseif ($postAction === 'modifica' || $postAction === 'archivia' || $postAction === 'ripristina') {
+            if (!$canModify) {
+                $error = "Non hai i permessi necessari per modificare o archiviare i mezzi.";
+            } else {
+                if ($postAction === 'modifica') {
+                    $id = (int)($_POST['id'] ?? 0);
+                    $tipoMezzo = trim($_POST['tipo_mezzo'] ?? '');
+                    $siglaRadio = trim($_POST['sigla_radio'] ?? '');
+                    $targa = trim($_POST['targa'] ?? '');
+                    $stato = trim($_POST['stato'] ?? 'Disponibile');
+                    $note = trim($_POST['note'] ?? '');
+
+                    if ($id > 0 && $tipoMezzo !== '' && $siglaRadio !== '') {
+                        try {
+                            $stmt = $pdo->prepare("UPDATE mezzi SET tipo_mezzo = ?, sigla_radio = ?, targa = ?, stato = ?, note = ? WHERE id = ? AND comitato_id = ?");
+                            $stmt->execute([$tipoMezzo, $siglaRadio, $targa, $stato, $note, $id, $activeTenantId]);
+                            $message = "Mezzo aggiornato.";
+                            header('Location: gestione_mezzi.php');
+                            exit;
+                        } catch (Exception $e) {
+                            $error = "Errore durante l'aggiornamento (possibile duplicato di sigla radio).";
+                        }
+                    } else {
+                        $error = "I campi Tipo Mezzo e Sigla Radio sono obbligatori.";
+                    }
+                } elseif ($postAction === 'archivia') {
+                    $id = (int)($_POST['id'] ?? 0);
+                    if ($id > 0) {
+                        $assocCount = 0;
+                        
+                        try {
+                            $stmtEv = $pdo->prepare("
+                                SELECT COUNT(*) FROM event_volunteers ev 
+                                JOIN events e ON ev.event_id = e.id 
+                                WHERE ev.vehicle_id = ? AND (e.fine >= CURDATE() OR e.fine IS NULL)
+                            ");
+                            $stmtEv->execute([$id]);
+                            $assocCount += $stmtEv->fetchColumn();
+                        } catch (Exception $e) {}
+
+                        try {
+                            $stmtSq = $pdo->prepare("
+                                SELECT COUNT(*) FROM event_squads sq 
+                                JOIN events e ON sq.event_id = e.id 
+                                WHERE sq.vehicle_id = ? AND (e.fine >= CURDATE() OR e.fine IS NULL)
+                            ");
+                            $stmtSq->execute([$id]);
+                            $assocCount += $stmtSq->fetchColumn();
+                        } catch (Exception $e) {}
+
+                        try {
+                            $checkStmt = $pdo->prepare("
+                                SELECT COUNT(*) FROM event_vehicles ev 
+                                JOIN events e ON ev.event_id = e.id 
+                                WHERE ev.vehicle_id = ? AND (e.fine >= CURDATE() OR e.fine IS NULL)
+                            ");
+                            $checkStmt->execute([$id]);
+                            $assocCount += $checkStmt->fetchColumn();
+                        } catch (Exception $e) {
+                            try {
+                                $checkStmt = $pdo->prepare("SELECT COUNT(*) FROM event_mezzi WHERE mezzo_id = ?");
+                                $checkStmt->execute([$id]);
+                                $assocCount += $checkStmt->fetchColumn();
+                            } catch (Exception $ex) {}
+                        }
+
+                        if ($assocCount > 0) {
+                            $error = "Impossibile archiviare il mezzo: risulta assegnato a volontari, squadre o eventi operativi attualmente in corso.";
+                        } else {
+                            Archive::archive('mezzi', $id, trim($_POST['archive_reason'] ?? ''));
+                            $message = "Mezzo archiviato. Puoi ripristinarlo da Mostra archiviati.";
+                        }
+                    }
+                } elseif ($postAction === 'ripristina') {
+                    $id = (int)($_POST['id'] ?? 0);
+                    if ($id > 0 && Archive::restore('mezzi', $id)) {
+                        $message = "Mezzo ripristinato con successo.";
+                    }
+                }
+            }
+        }
+    }
+}
+
+$showArchived = $canModify && isset($_GET['archiviati']);
+$editRow = null;
+if ($action === 'edit' && $editId > 0 && $canModify) {
+    $st = $pdo->prepare("SELECT * FROM mezzi WHERE id = ?");
+    $st->execute([$editId]);
+    $editRow = $st->fetch(PDO::FETCH_ASSOC);
+}
+
+$mezzi = [];
+try {
+    require_once __DIR__ . '/classes/Listing.php';
+$listingValues = ['q' => Listing::text('q')];
+$listingPerPage = Listing::perPage();
+$listingPage = Listing::page();
+$listingWhere = ["archived_at IS " . ($showArchived ? "NOT NULL" : "NULL")];
+$listingParams = [];
+$listingTenantId = (!User::isGeneralAdmin() || Tenant::getCurrentId() !== null) ? $activeTenantId : null;
+if ($listingTenantId !== null) { $listingWhere[] = 'comitato_id = ?'; $listingParams[] = $listingTenantId; }
+if ($listingValues['q'] !== '') {
+    $listingWhere[] = "(sigla_radio LIKE ? OR tipo_mezzo LIKE ? OR targa LIKE ? OR stato LIKE ? OR note LIKE ?)";
+    $listingLike = Listing::like($listingValues['q']);
+    $listingParams = array_merge($listingParams, array_fill(0, 5, $listingLike));
+}
+$listingFilters = [];
+$listingValues['tipo_mezzo'] = Listing::text('tipo_mezzo');
+if ($listingValues['tipo_mezzo'] !== '') { $listingWhere[] = "tipo_mezzo = ?"; $listingParams[] = $listingValues['tipo_mezzo']; }
+$listingFilters[] = ['name' => 'tipo_mezzo', 'label' => 'Tipologia', 'options' => Listing::options($pdo, 'mezzi', 'tipo_mezzo', "archived_at IS " . ($showArchived ? "NOT NULL" : "NULL") . ($listingTenantId !== null ? ' AND comitato_id = ?' : ''), $listingTenantId !== null ? [$listingTenantId] : [])];
+$listingValues['stato'] = Listing::text('stato');
+if ($listingValues['stato'] !== '') { $listingWhere[] = "stato = ?"; $listingParams[] = $listingValues['stato']; }
+$listingFilters[] = ['name' => 'stato', 'label' => 'Stato', 'options' => Listing::options($pdo, 'mezzi', 'stato', "archived_at IS " . ($showArchived ? "NOT NULL" : "NULL") . ($listingTenantId !== null ? ' AND comitato_id = ?' : ''), $listingTenantId !== null ? [$listingTenantId] : [])];
+$listingWhereSql = implode(' AND ', $listingWhere);
+$listingCountStmt = $pdo->prepare("SELECT COUNT(*) FROM mezzi WHERE $listingWhereSql");
+$listingCountStmt->execute($listingParams);
+$listingTotal = (int)$listingCountStmt->fetchColumn();
+$listingTotalPages = max(1, (int)ceil($listingTotal / $listingPerPage));
+$listingPage = min($listingPage, $listingTotalPages);
+$listingOffset = ($listingPage - 1) * $listingPerPage;
+$listingStmt = $pdo->prepare("SELECT * FROM mezzi WHERE $listingWhereSql ORDER BY sigla_radio ASC LIMIT $listingPerPage OFFSET $listingOffset");
+$listingStmt->execute($listingParams);
+$mezzi = $listingStmt->fetchAll(PDO::FETCH_ASSOC);
+$listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $showArchived ? ['archiviati' => 1] : []);
+} catch (Exception $e) {
+    $error = "Impossibile caricare l'elenco dei mezzi.";
+}
+?>
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestione Mezzi • GEEM Hub</title>
+        <link rel="stylesheet" href="assets/geem.css?v=20261217e">
+    <style>
+        :root {
+            --geem-red: #E30613;
+            --geem-dark: #b2040f;
+            --bg-base: #f5f5f7;
+            --card-bg: #ffffff;
+            --text-main: #1d1d1f;
+            --text-muted: #64748b;
+            --border-color: #d2d2d7;
+        }
+
+        
+
+        
+
+        
+
+        
+
+        
+
+        
+
+        
+
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+
+        .table-custom { 
+            width: 100%; 
+            border-collapse: collapse; 
+            min-width: 850px;
+        }
+
+        .table-custom th, .table-custom td { padding: 14px 10px; text-align: left; border-bottom: 1px solid #eaeaea; font-size: 0.88rem; vertical-align: middle; white-space: nowrap; }
+        .table-custom th { background: #fafafa; color: var(--text-main); font-weight: 600; text-transform: uppercase; font-size: 0.72rem; letter-spacing: 0.5px; }
+
+        .badge { background: #334155; color: white; padding: 4px 10px; border-radius: 20px; font-size: 0.72rem; font-weight: 600; display: inline-block; }
+        
+        
+
+        
+        
+
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        textarea.form-control { resize: vertical; min-height: 90px; }
+        
+
+        @media (max-width: 768px) {
+            .command-wrapper { padding: 0 12px; margin: 15px auto; }
+            .page-header-box { padding: 18px 20px; border-radius: 16px; }
+            .page-header-box h1 { font-size: 1.35rem; }
+            .card-panel { padding: 15px; border-radius: 14px; }
+            .modal-content { padding: 20px; border-radius: 14px; }
+            .form-grid { grid-template-columns: 1fr; gap: 15px; }
+            .action-bar { flex-direction: column; align-items: stretch; gap: 10px; }
+            .action-group { width: 100%; flex-direction: column; }
+            .action-group .btn { width: 100%; justify-content: center; }
+        }
+
+        @media print {
+            .action-bar, .search-box, .app-navbar, .btn-small, th:last-child, td:last-child { display: none !important; }
+            body { background: white; padding: 0; }
+            .command-wrapper { max-width: 100%; margin: 0; padding: 0; }
+            .card-panel { box-shadow: none; border: none; padding: 0; }
+        }
+    </style>
+</head>
+<body>
+    <?php include 'nav.php'; ?>
+
+    <div class="command-wrapper">
+        <div class="page-header-box">
+            <h1>Gestione Mezzi</h1>
+            <p class="subtitle">Censimento dei veicoli operativi e stato della manutenzione generale.</p>
+        </div>
+        
+        <?php if ($message): ?><div class="msg"><?= htmlspecialchars($message) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="err"><?= htmlspecialchars($error) ?></div><?php endif; ?>
+
+        <div class="action-bar">
+            <div class="action-group">
+                <?php if (!$isVolunteer): ?>
+                    <?php if ($canCreate): ?>
+                        <button type="button" class="btn" onclick="openModal('createModal')">+ Nuovo Mezzo</button>
+                        <button type="button" class="btn btn-secondary" onclick="openModal('importModal')">&#128229; Importa CSV</button>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <span style="font-size: 0.85rem; color: var(--text-muted); font-style: italic;">Profilo in sola lettura.</span>
+                <?php endif; ?>
+            </div>
+            <div class="action-group">
+                <?php if ($canModify): ?><a href="gestione_mezzi.php<?= $showArchived ? '' : '?archiviati=1' ?>" class="btn btn-secondary"><?= $showArchived ? 'Mostra attivi' : 'Mostra archiviati' ?></a><?php endif; ?>
+                <a href="gestione_mezzi.php?action=export_csv" class="btn btn-success">&#128228; Esporta CSV</a>
+                <a href="gestione_mezzi.php?action=export_pdf" target="_blank" class="btn btn-secondary">&#128438; Stampa PDF (TCPDF)</a>
+            </div>
+        </div>
+
+        <?php Listing::form('gestione_mezzi.php', 'Sigla, tipo, targa o stato', $listingValues, $listingFilters, $listingPerPage, $showArchived ? ['archiviati' => 1] : []); ?>
+
+        <div class="card-panel">
+            <table class="table-custom" id="tableMezzi">
+                <thead>
+                    <tr>
+                        <th>Sigla Radio</th>
+                        <th>Tipologia</th>
+                        <th>Targa</th>
+                        <th>Stato</th>
+                        <th>Note</th>
+                        <?php if (!$isVolunteer): ?><th>Azioni</th><?php endif; ?>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($mezzi)): ?>
+                        <tr><td colspan="<?= !$isVolunteer ? 6 : 5 ?>" style="text-align:center; color:var(--text-muted); padding: 30px;">Nessun mezzo trovato con questi criteri.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($mezzi as $m): 
+                            $isDisp = ($m['stato'] ?? 'Disponibile') === 'Disponibile';
+                        ?>
+                            <tr>
+                                <td><span class="badge"><?= htmlspecialchars($m['sigla_radio']) ?></span></td>
+                                <td><strong><?= htmlspecialchars($m['tipo_mezzo']) ?></strong></td>
+                                <td><?= htmlspecialchars($m['targa'] ?: '—') ?></td>
+                                <td><span class="<?= $isDisp ? 'badge-disponibile' : 'badge-nondisponibile' ?>"><?= htmlspecialchars($m['stato'] ?? 'Disponibile') ?></span></td>
+                                <td><?= htmlspecialchars($m['note'] ?: '—') ?></td>
+                                <?php if (!$isVolunteer): ?>
+                                <td>
+                                    <?php if ($canModify): ?>
+                                        <?php if ($showArchived): ?>
+                                        <small class="u-text-muted">Archiviato il <?= date('d/m/Y H:i', strtotime($m['archived_at'])) ?><?= !empty($m['archive_reason']) ? '<br>' . htmlspecialchars($m['archive_reason']) : '' ?></small>
+                                        <form method="POST" style="margin-top:6px;"><?= geem_csrf_field() ?><input type="hidden" name="action" value="ripristina"><input type="hidden" name="id" value="<?= $m['id'] ?>"><button type="submit" class="btn-small btn-edit">Ripristina</button></form>
+                                        <?php else: ?>
+                                        <div style="display: flex; gap: 6px; align-items: center;">
+                                            <a href="gestione_mezzi.php?action=edit&id=<?= $m['id'] ?>" class="btn-small btn-edit">Modifica</a>
+                                            <button type="button" class="btn-small btn-delete" onclick="confirmDelete(<?= $m['id'] ?>, '<?= htmlspecialchars(addslashes($m['sigla_radio'])) ?>')">Archivia</button>
+                                        </div>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                </td>
+                                <?php endif; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+            <?php Listing::pagination('gestione_mezzi.php', $listingQuery, $listingPage, $listingTotalPages, $listingTotal, 'mezzi'); ?>
+        </div>
+    </div>
+
+    <!-- MODALE DI CONFERMA ELIMINAZIONE PERSONALIZZATO -->
+    <div id="deleteModal" class="modal-overlay">
+        <div class="modal-content" style="max-width: 500px; text-align: center;">
+            <button type="button" class="modal-close" onclick="closeModal('deleteModal')">&times;</button>
+            <div style="font-size: 2.5rem; margin-bottom: 10px;">&#9888;&#65039;</div>
+            <h3 style="color: var(--geem-red); margin-bottom: 10px; font-size: 1.2rem;">Conferma Archiviazione</h3>
+            <p id="deleteModalText" style="font-size: 0.95rem; color: var(--text-main); margin-bottom: 20px; line-height: 1.4;"></p>
+            <form method="POST" id="deleteForm">
+<?= geem_csrf_field() ?>
+                <input type="hidden" name="action" value="archivia">
+                <input type="hidden" name="id" id="deleteMezzoId">
+                <div class="form-group" style="text-align:left;"><label>Motivo (facoltativo)</label><input type="text" name="archive_reason" class="form-control" maxlength="255"></div>
+                <div style="display: flex; gap: 10px; justify-content: center;">
+                    <button type="submit" class="btn btn-delete">Conferma Archiviazione</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('deleteModal')">Annulla</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <?php if (!$isVolunteer): ?>
+    <div id="createModal" class="modal-overlay <?= ($action === 'edit') ? 'active' : '' ?>">
+        <div class="modal-content">
+            <button type="button" class="modal-close" onclick="closeModal('createModal')">&times;</button>
+            <h2 class="u-section-heading"><?= $editRow ? 'Modifica Mezzo' : 'Nuovo Mezzo' ?></h2>
+            
+            <form method="POST">
+<?= geem_csrf_field() ?>
+                <input type="hidden" name="action" value="<?= $editRow ? 'modifica' : 'crea' ?>">
+                <?php if ($editRow): ?>
+                    <input type="hidden" name="id" value="<?= $editRow['id'] ?>">
+                <?php endif; ?>
+
+                <div class="section-title u-mt-0">Anagrafica Veicolo</div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Tipo Mezzo *</label>
+                        <input type="text" name="tipo_mezzo" class="form-control" value="<?= htmlspecialchars($editRow['tipo_mezzo'] ?? '') ?>" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Sigla Radio *</label>
+                        <input type="text" name="sigla_radio" class="form-control" value="<?= htmlspecialchars($editRow['sigla_radio'] ?? '') ?>" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Targa</label>
+                        <input type="text" name="targa" class="form-control" value="<?= htmlspecialchars($editRow['targa'] ?? '') ?>">
+                    </div>
+                    <div class="form-group">
+                        <label>Stato</label>
+                        <select name="stato" class="form-control">
+                            <option value="Disponibile" <?= ($editRow && $editRow['stato'] === 'Disponibile') ? 'selected' : '' ?>>Disponibile</option>
+                            <option value="Non disponibile" <?= ($editRow && $editRow['stato'] === 'Non disponibile') ? 'selected' : '' ?>>Non disponibile</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="section-title">Manutenzione e Note</div>
+                <div class="form-group u-mb-25">
+                    <label>Note / Stato</label>
+                    <textarea name="note" class="form-control"><?= htmlspecialchars($editRow['note'] ?? '') ?></textarea>
+                </div>
+
+                <div class="u-flex-gap">
+                    <button type="submit" class="btn"><?= $editRow ? 'Aggiorna Mezzo' : 'Salva Mezzo' ?></button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('createModal')">Annulla</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="importModal" class="modal-overlay">
+        <div class="modal-content" style="max-width: 500px;">
+            <button type="button" class="modal-close" onclick="closeModal('importModal')">&times;</button>
+            <h2 style="color: var(--geem-red); margin-bottom: 10px; font-size: 1.3rem;">Importa Mezzi da CSV</h2>
+            <p style="font-size: 0.9rem; color: var(--text-muted); line-height: 1.4;">Il file CSV deve contenere la riga d'intestazione e seguire l'ordine: Tipo Mezzo, Sigla Radio, Targa, Stato, Note.</p>
+            
+            <form method="POST" enctype="multipart/form-data" class="u-mt-20">
+<?= geem_csrf_field() ?>
+                <input type="hidden" name="action" value="import_csv">
+                <div class="form-group u-mb-25">
+                    <label>Seleziona file CSV</label>
+                    <input type="file" name="csv_file" accept=".csv" class="form-control" required style="padding: 8px 0; background: none; border: none;">
+                </div>
+                <div class="u-flex-gap">
+                    <button type="submit" class="btn btn-success">Carica e Importa</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('importModal')">Annulla</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <script>
+        function openModal(modalId) {
+            document.getElementById(modalId).classList.add('active');
+        }
+        function closeModal(modalId) {
+            document.getElementById(modalId).classList.remove('active');
+            if(modalId === 'createModal' && window.location.search.includes('action=edit')) {
+                window.location.href = 'gestione_mezzi.php';
+            }
+        }
+        function confirmDelete(id, sigla) {
+            document.getElementById('deleteMezzoId').value = id;
+            document.getElementById('deleteModalText').innerText = `Archiviare il mezzo con sigla radio "${sigla}" dalla flotta? Resterà recuperabile da Mostra archiviati.`;
+            openModal('deleteModal');
+        }
+
+    </script>
+</body>
+</html>

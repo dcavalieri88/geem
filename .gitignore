@@ -1,0 +1,43 @@
+# Configurazione locale e segreti
+config/local.php
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*
+*secret*
+
+# Dati e upload
+assets/image/comitati/*
+!assets/image/comitati/.gitkeep
+uploads/
+storage/
+*-allegati/
+allerte_cache.json
+
+# Backup, dump e log
+*.sql
+*.sql.zip
+*.dump
+*.bak
+*.old
+*.orig
+*.tgz
+*.tar.gz
+*.zip
+*.log
+*2026[0-9][0-9][0-9][0-9]
+*funzionante*
+*senzatcpdf
+*primatcpdf
+
+# Dipendenze installate localmente
+vendor/
+libs/tcpdf/*
+!libs/tcpdf/README.md
+
+# Sistema operativo ed editor
+.DS_Store
+.idea/
+.vscode/

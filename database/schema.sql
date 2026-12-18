@@ -1,0 +1,648 @@
+-- GEEM Hub - schema di installazione (MySQL 8 / MariaDB 10.6+)
+-- SPDX-License-Identifier: AGPL-3.0-only
+-- Struttura ricavata dal codice applicativo. Nessun dato operativo incluso.
+-- Importare in un database vuoto, poi creare il super admin con
+-- tools/create-super-admin.php.
+
+SET NAMES utf8mb4;
+SET time_zone = '+00:00';
+
+CREATE TABLE IF NOT EXISTS comitati (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  codice VARCHAR(80) NOT NULL UNIQUE,
+  nome VARCHAR(255) NOT NULL,
+  logo_path VARCHAR(255) NULL,
+  attivo TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS roles (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO roles (id, name) VALUES
+  (1, 'Administrator'),
+  (2, 'DisasterManager'),
+  (3, 'Operator'),
+  (4, 'Viewer')
+ON DUPLICATE KEY UPDATE name = VALUES(name);
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(120) NOT NULL,
+  password VARCHAR(255) NOT NULL,
+  nome VARCHAR(120) NULL,
+  cognome VARCHAR(120) NULL,
+  email VARCHAR(190) NULL,
+  role_id INT NOT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_users_username_comitato (username, comitato_id),
+  INDEX idx_users_comitato (comitato_id),
+  INDEX idx_users_email (email),
+  CONSTRAINT fk_users_role FOREIGN KEY (role_id) REFERENCES roles(id),
+  CONSTRAINT fk_users_comitato FOREIGN KEY (comitato_id) REFERENCES comitati(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tenant_info (
+  comitato_id INT PRIMARY KEY,
+  nome_esteso VARCHAR(255) NULL,
+  indirizzo VARCHAR(255) NULL,
+  cap VARCHAR(10) NULL,
+  citta VARCHAR(120) NULL,
+  provincia VARCHAR(10) NULL,
+  codice_fiscale VARCHAR(32) NULL,
+  partita_iva VARCHAR(32) NULL,
+  piva_cf VARCHAR(100) NULL,
+  sdi VARCHAR(10) NULL,
+  pec VARCHAR(190) NULL,
+  email VARCHAR(190) NULL,
+  telefono VARCHAR(60) NULL,
+  sito_web VARCHAR(255) NULL,
+  logo_secondario_path VARCHAR(255) NULL,
+  updated_at DATETIME NULL,
+  CONSTRAINT fk_tenant_info_comitato FOREIGN KEY (comitato_id) REFERENCES comitati(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tenant_contacts (
+  comitato_id INT NOT NULL,
+  ruolo VARCHAR(50) NOT NULL,
+  nome VARCHAR(255) NULL,
+  telefono VARCHAR(50) NULL,
+  email VARCHAR(255) NULL,
+  PRIMARY KEY (comitato_id, ruolo)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NULL,
+  role_name VARCHAR(80) NULL,
+  action VARCHAR(80) NOT NULL,
+  entity VARCHAR(80) NULL,
+  entity_id VARCHAR(80) NULL,
+  details VARCHAR(500) NULL,
+  ip_address VARCHAR(45) NULL,
+  comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_audit_created (created_at),
+  INDEX idx_audit_user (user_id),
+  INDEX idx_audit_entity (entity, entity_id),
+  INDEX idx_audit_comitato (comitato_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  username_hash CHAR(64) NOT NULL,
+  ip_address VARCHAR(45) NOT NULL,
+  success TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_login_attempt_lookup (username_hash, ip_address, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS volunteers (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nome VARCHAR(120) NULL,
+  cognome VARCHAR(120) NULL,
+  data_nascita DATE NULL,
+  codice_fiscale VARCHAR(32) NULL,
+  telefono VARCHAR(60) NULL,
+  email VARCHAR(190) NULL,
+  specializzazione VARCHAR(255) NULL,
+  comitato VARCHAR(255) NULL,
+  patente VARCHAR(80) NULL,
+  matricola VARCHAR(80) NULL,
+  comitato_id INT NULL,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_volunteers_comitato (comitato_id, archived_at),
+  INDEX idx_volunteers_nome (cognome, nome)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS events (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nome VARCHAR(255) NOT NULL,
+  inizio DATETIME NULL,
+  fine DATETIME NULL,
+  tipo_evento VARCHAR(120) NULL,
+  stato VARCHAR(80) NULL,
+  is_pma_active TINYINT(1) NOT NULL DEFAULT 0,
+  is_censimento_active TINYINT(1) NOT NULL DEFAULT 0,
+  descrizione TEXT NULL,
+  comitato_id INT NULL,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_events_comitato (comitato_id, archived_at, inizio)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mezzi (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  tipo_mezzo VARCHAR(100) NOT NULL,
+  sigla_radio VARCHAR(50) NOT NULL,
+  targa VARCHAR(20) NULL,
+  stato VARCHAR(50) NULL DEFAULT 'Disponibile',
+  note TEXT NULL,
+  comitato_id INT NULL,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_mezzi_comitato (comitato_id, archived_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS radio (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  codice_radio VARCHAR(50) NOT NULL,
+  marca VARCHAR(80) NULL,
+  modello VARCHAR(80) NULL,
+  numero_seriale VARCHAR(120) NULL,
+  stato VARCHAR(50) NULL DEFAULT 'Disponibile',
+  note TEXT NULL,
+  comitato_id INT NULL,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_radio_comitato (comitato_id, archived_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS event_squads (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id INT NOT NULL,
+  nome_squadra VARCHAR(255) NULL,
+  tipo_squadra VARCHAR(120) NULL,
+  codice_squadra VARCHAR(80) NULL,
+  referente_id INT NULL,
+  is_appiedata TINYINT(1) NOT NULL DEFAULT 0,
+  vehicle_id INT NULL,
+  radio_id INT NULL,
+  INDEX idx_event_squads_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS event_squad_members (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_squad_id INT NOT NULL,
+  volunteer_id INT NOT NULL,
+  UNIQUE KEY uq_squad_member (event_squad_id, volunteer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS event_volunteers (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id INT NOT NULL,
+  volunteer_id INT NOT NULL,
+  intolleranze TEXT NULL,
+  is_appiedata TINYINT(1) NOT NULL DEFAULT 0,
+  benefici_legge TINYINT(1) NOT NULL DEFAULT 0,
+  vehicle_id INT NULL,
+  radio_id INT NULL,
+  UNIQUE KEY uq_event_volunteer (event_id, volunteer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS event_vol_meals (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id INT NOT NULL,
+  volunteer_id INT NOT NULL,
+  day_date DATE NOT NULL,
+  breakfast TINYINT(1) NOT NULL DEFAULT 0,
+  lunch TINYINT(1) NOT NULL DEFAULT 0,
+  dinner TINYINT(1) NOT NULL DEFAULT 0,
+  overnight TINYINT(1) NOT NULL DEFAULT 0,
+  benefici_legge TINYINT(1) NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_event_vol_meal (event_id, volunteer_id, day_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Tabelle legacy lette da alcune viste di riepilogo.
+CREATE TABLE IF NOT EXISTS event_vehicles (
+  id INT AUTO_INCREMENT PRIMARY KEY, event_id INT NOT NULL, vehicle_id INT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS event_radio (
+  id INT AUTO_INCREMENT PRIMARY KEY, event_id INT NOT NULL, radio_id INT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS event_radios (
+  id INT AUTO_INCREMENT PRIMARY KEY, event_id INT NOT NULL, radio_id INT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS brogliaccio (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id INT NOT NULL,
+  data_evento DATETIME NULL,
+  luogo VARCHAR(255) NULL,
+  referente_id INT NULL,
+  descrizione TEXT NULL,
+  note TEXT NULL,
+  comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_brogliaccio_event (event_id, data_evento)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS interventi (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id INT NOT NULL,
+  titolo_attivita VARCHAR(255) NULL,
+  indirizzo VARCHAR(500) NULL,
+  contatto_nome VARCHAR(255) NULL,
+  contatto_telefono VARCHAR(60) NULL,
+  note TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_interventi_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS squad_tokens (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  squad_id INT NOT NULL,
+  intervento_id INT NULL,
+  token VARCHAR(255) NOT NULL,
+  pin VARCHAR(20) NULL,
+  token_scadenza DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_squad_tokens_token (token)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS registrazioni_stato (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  event_squad_id INT NULL,
+  event_id INT NULL,
+  stato VARCHAR(120) NULL,
+  lat DECIMAL(10,7) NULL,
+  lng DECIMAL(10,7) NULL,
+  accuracy DECIMAL(10,2) NULL,
+  data_ora DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_registrazioni_event (event_id, data_ora)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS registrazioni_stato_archivio (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  original_id BIGINT NULL,
+  event_squad_id INT NULL,
+  event_id INT NULL,
+  stato VARCHAR(120) NULL,
+  lat DECIMAL(10,7) NULL,
+  lng DECIMAL(10,7) NULL,
+  accuracy DECIMAL(10,2) NULL,
+  data_ora DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS articoli (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  codice_barre VARCHAR(120) NULL,
+  nome VARCHAR(255) NOT NULL,
+  categoria VARCHAR(120) NULL,
+  tipo_gestione VARCHAR(80) NULL,
+  e_consumabile TINYINT(1) NOT NULL DEFAULT 0,
+  provenienza VARCHAR(255) NULL,
+  corsia VARCHAR(80) NULL,
+  scaffale VARCHAR(80) NULL,
+  ripiano VARCHAR(80) NULL,
+  cassetta VARCHAR(80) NULL,
+  numero_ddt_ingresso VARCHAR(120) NULL,
+  data_ingresso DATE NULL,
+  volontario_inserimento_id INT NULL,
+  giacenza_attuale INT NOT NULL DEFAULT 0,
+  comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_articoli_comitato (comitato_id),
+  INDEX idx_articoli_barcode (codice_barre)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS articoli_seriali (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  articolo_id INT NOT NULL,
+  numero_seriale VARCHAR(190) NULL,
+  codice_barre_seriale VARCHAR(190) NULL,
+  stato VARCHAR(80) NULL DEFAULT 'disponibile',
+  note_stato VARCHAR(500) NULL,
+  INDEX idx_seriali_articolo (articolo_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS kit (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nome VARCHAR(255) NULL,
+  descrizione TEXT NULL,
+  comitato_id INT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS kit_composizione (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  kit_id INT NOT NULL,
+  articolo_id INT NOT NULL,
+  quantita INT NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ddt (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  numero_ddt VARCHAR(120) NULL,
+  event_id INT NULL,
+  volontario_responsabile_id INT NULL,
+  destinatario VARCHAR(255) NULL,
+  partita_iva VARCHAR(32) NULL,
+  codice_fiscale VARCHAR(32) NULL,
+  destinazione VARCHAR(500) NULL,
+  dest_indirizzo VARCHAR(500) NULL,
+  dest_cap VARCHAR(10) NULL,
+  dest_comune VARCHAR(160) NULL,
+  dest_provincia VARCHAR(10) NULL,
+  causale_trasporto VARCHAR(255) NULL,
+  data_uscita DATETIME NULL,
+  stato_ddt VARCHAR(80) NULL,
+  note TEXT NULL,
+  comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_ddt_comitato (comitato_id, data_uscita)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ddt_righe (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  ddt_id INT NOT NULL,
+  articolo_id INT NULL,
+  seriale_id INT NULL,
+  quantita_uscita INT NOT NULL DEFAULT 0,
+  quantita_rientrata INT NOT NULL DEFAULT 0,
+  INDEX idx_ddt_righe_ddt (ddt_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS rientri (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  ddt_id INT NOT NULL,
+  volontario_ricevente_id INT NULL,
+  data_rientro DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS rientri_righe (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  rientro_id INT NOT NULL,
+  ddt_riga_id INT NULL,
+  articolo_id INT NULL,
+  seriale_id INT NULL,
+  quantita_rientrata INT NOT NULL DEFAULT 0,
+  esito_rientro VARCHAR(120) NULL,
+  note_danno TEXT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS manutenzioni (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  articolo_id INT NULL,
+  seriale_id INT NULL,
+  volontario_segnalante_id INT NULL,
+  descrizione_guasto TEXT NULL,
+  stato_riparazione VARCHAR(80) NULL,
+  data_apertura DATETIME NULL,
+  data_chiusura DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS rettifiche_giacenze (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  articolo_id INT NOT NULL,
+  volontario_id INT NULL,
+  giacenza_precedente INT NULL,
+  giacenza_nuova INT NULL,
+  differenza INT NULL,
+  causale VARCHAR(255) NULL,
+  note TEXT NULL,
+  data_rettifica DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS strutture_accoglienza (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id INT NOT NULL,
+  comitato_id INT NULL,
+  nome VARCHAR(150) NOT NULL,
+  indirizzo VARCHAR(255) NOT NULL,
+  referente_cognome VARCHAR(100) NULL,
+  referente_nome VARCHAR(100) NULL,
+  referente_telefono VARCHAR(50) NULL,
+  capienza_massima INT NOT NULL DEFAULT 0,
+  has_generatore TINYINT(1) DEFAULT 0,
+  has_accessibilita TINYINT(1) DEFAULT 0,
+  accetta_animali TINYINT(1) DEFAULT 0,
+  note TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_strutture_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS nuclei_familiari (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id INT NOT NULL,
+  comitato_id INT NULL,
+  codice_nucleo VARCHAR(20) NOT NULL,
+  referente_cognome VARCHAR(100) NOT NULL,
+  referente_nome VARCHAR(100) NOT NULL,
+  referente_telefono VARCHAR(50) NOT NULL,
+  num_maggiorenni INT NOT NULL DEFAULT 1,
+  num_minori INT NOT NULL DEFAULT 0,
+  num_componenti INT NOT NULL DEFAULT 1,
+  priorita_triage ENUM('P1','P2','P3') NOT NULL DEFAULT 'P3',
+  has_elettromedicali TINYINT(1) DEFAULT 0,
+  has_ossigeno TINYINT(1) DEFAULT 0,
+  has_disabilita TINYINT(1) DEFAULT 0,
+  has_gravidanza TINYINT(1) DEFAULT 0,
+  has_neonati TINYINT(1) DEFAULT 0,
+  has_animali TINYINT(1) DEFAULT 0,
+  stato VARCHAR(40) DEFAULT 'IN ATTESA',
+  struttura_id INT NULL,
+  note TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_nuclei_event_stato (event_id, stato),
+  INDEX idx_nuclei_comitato (comitato_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pma_pazienti (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id INT NOT NULL,
+  codice_pma VARCHAR(30) NULL,
+  cognome VARCHAR(100) NOT NULL DEFAULT 'Ignoto',
+  nome VARCHAR(100) NOT NULL DEFAULT 'Ignoto',
+  codice_fiscale VARCHAR(16) NULL,
+  data_nascita DATE NULL,
+  sesso ENUM('M','F','N.D.') DEFAULT 'N.D.',
+  eta_presunta INT NULL,
+  segni_particolari TEXT NULL,
+  is_contaminato TINYINT(1) DEFAULT 0,
+  is_decontaminato TINYINT(1) DEFAULT 1,
+  codice_triage_ingresso ENUM('P1','P2','P3','P0') NOT NULL DEFAULT 'P3',
+  codice_triage_attuale ENUM('P1','P2','P3','P0') NOT NULL DEFAULT 'P3',
+  stato_coscienza_avpu ENUM('Alert','Verbal','Pain','Unresponsive') DEFAULT 'Alert',
+  mezzo_arrivo VARCHAR(100) NULL,
+  stato_paziente VARCHAR(50) DEFAULT 'IN_ATTESA',
+  esito_uscita VARCHAR(50) NULL,
+  ospedale_destinazione VARCHAR(150) NULL,
+  vettore_evacuazione VARCHAR(100) NULL,
+  codice_assegnazione VARCHAR(50) NULL,
+  codice_scheda_missione VARCHAR(50) NULL,
+  codice_colore_missione VARCHAR(20) NULL,
+  codice_colore_uscita VARCHAR(20) NULL,
+  note_chiusura TEXT NULL,
+  ora_ingresso DATETIME DEFAULT CURRENT_TIMESTAMP,
+  ora_evacuazione DATETIME NULL,
+  medico_responsabile_id INT NULL,
+  peso DECIMAL(5,2) NULL,
+  altezza INT NULL,
+  allergie TEXT NULL,
+  patologie_croniche TEXT NULL,
+  terapie_corso TEXT NULL,
+  sintomi TEXT NULL,
+  diagnosi TEXT NULL,
+  trattamenti TEXT NULL,
+  INDEX idx_pma_event (event_id, stato_paziente)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pma_diario_clinico (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  paziente_id INT NOT NULL,
+  codice_triage_momento ENUM('P1','P2','P3','P0') NOT NULL,
+  pa_sistolica INT NULL,
+  pa_diastolica INT NULL,
+  frequenza_cardiaca INT NULL,
+  frequenza_respiratoria INT NULL,
+  spo2_aria INT NULL,
+  spo2_o2 INT NULL,
+  gcs INT NULL,
+  temperatura DECIMAL(4,1) NULL,
+  etco2 DECIMAL(4,1) NULL,
+  glicemia INT NULL,
+  dolore INT NULL,
+  note_evoluzione TEXT NULL,
+  operatore_id INT NOT NULL,
+  operatore_nome VARCHAR(150) NOT NULL,
+  operatore_ruolo VARCHAR(50) NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_pma_diario_paziente (paziente_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pma_prescrizioni (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  paziente_id INT NOT NULL,
+  farmaco VARCHAR(150) NOT NULL,
+  dose_prescritta VARCHAR(100) NULL,
+  via_somministrazione VARCHAR(50) NULL,
+  medico_id INT NULL,
+  medico_nome VARCHAR(150) NULL,
+  stato VARCHAR(50) DEFAULT 'da_somministrare',
+  somministrata_da_id INT NULL,
+  somministrata_da_nome VARCHAR(150) NULL,
+  registrato_da_id INT NULL,
+  registrato_da_nome VARCHAR(150) NULL,
+  data_ora_prescrizione DATETIME DEFAULT CURRENT_TIMESTAMP,
+  data_ora_somministrazione DATETIME NULL,
+  INDEX idx_pma_prescrizioni_paziente (paziente_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS rendicontazione_movimenti (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  ambito ENUM('ordinario','evento') NOT NULL DEFAULT 'ordinario',
+  event_id INT NULL,
+  tipo ENUM('entrata','uscita') NOT NULL,
+  data_movimento DATE NOT NULL,
+  categoria VARCHAR(80) NOT NULL,
+  descrizione VARCHAR(500) NOT NULL,
+  importo DECIMAL(12,2) NOT NULL,
+  fornitore_beneficiario VARCHAR(255) NULL,
+  volontario_anticipante_id INT NULL,
+  volontario_anticipante_nome VARCHAR(255) NULL,
+  metodo_pagamento VARCHAR(80) NULL,
+  tipo_documento VARCHAR(80) NULL,
+  riferimento_documento VARCHAR(160) NULL,
+  fonte_copertura VARCHAR(160) NULL,
+  stato ENUM('bozza','da_approvare','approvata','respinta','pagata','rimborsata') NOT NULL DEFAULT 'bozza',
+  note TEXT NULL,
+  created_by INT NOT NULL,
+  updated_by INT NULL,
+  approved_by INT NULL,
+  approved_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  INDEX idx_rend_tenant_data (comitato_id, data_movimento)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS rendicontazione_allegati (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  movimento_id BIGINT UNSIGNED NOT NULL,
+  nome_originale VARCHAR(255) NOT NULL,
+  nome_archivio VARCHAR(120) NOT NULL UNIQUE,
+  mime_type VARCHAR(100) NOT NULL,
+  dimensione BIGINT UNSIGNED NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  uploaded_by INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  INDEX idx_rend_all_tenant_movimento (comitato_id, movimento_id, archived_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS rendicontazione_donazioni (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  ambito ENUM('ordinario','evento') NOT NULL DEFAULT 'ordinario',
+  event_id INT NULL,
+  macroarea VARCHAR(80) NOT NULL DEFAULT 'Emergenze',
+  tipo ENUM('denaro','beni','servizi') NOT NULL,
+  stato ENUM('promessa','in_attesa','consegnata','ricevuta','rifiutata','annullata') NOT NULL DEFAULT 'promessa',
+  data_promessa DATE NULL,
+  data_ricezione DATE NULL,
+  donatore_nome VARCHAR(255) NOT NULL,
+  donatore_tipo ENUM('privato','azienda','ente','fondazione','anonimo','altro') NOT NULL DEFAULT 'privato',
+  referente VARCHAR(255) NULL,
+  email VARCHAR(255) NULL,
+  telefono VARCHAR(80) NULL,
+  descrizione VARCHAR(1000) NOT NULL,
+  quantita DECIMAL(14,3) NULL,
+  unita VARCHAR(40) NULL,
+  valore_documentato DECIMAL(12,2) NULL,
+  valore_stimato DECIMAL(12,2) NULL,
+  metodo_pagamento VARCHAR(80) NULL,
+  tipo_documento VARCHAR(80) NULL,
+  riferimento_documento VARCHAR(160) NULL,
+  destinazione_uso VARCHAR(500) NULL,
+  ringraziamento_inviato TINYINT(1) NOT NULL DEFAULT 0,
+  ringraziamento_data DATE NULL,
+  autorizzazione_pubblicita ENUM('non_richiesta','autorizzata','negata','anonimo') NOT NULL DEFAULT 'non_richiesta',
+  note TEXT NULL,
+  movimento_id BIGINT UNSIGNED NULL UNIQUE,
+  created_by INT NOT NULL,
+  updated_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  INDEX idx_don_tenant_date (comitato_id, data_promessa, data_ricezione)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS rendicontazione_donazioni_allegati (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  donazione_id BIGINT UNSIGNED NOT NULL,
+  nome_originale VARCHAR(255) NOT NULL,
+  nome_archivio VARCHAR(120) NOT NULL UNIQUE,
+  mime_type VARCHAR(100) NOT NULL,
+  dimensione BIGINT UNSIGNED NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  uploaded_by INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  INDEX idx_don_all_tenant_donazione (comitato_id, donazione_id, archived_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS rendicontazione_budget (
+  comitato_id INT NOT NULL,
+  anno SMALLINT UNSIGNED NOT NULL,
+  importo DECIMAL(12,2) NOT NULL,
+  note VARCHAR(500) NULL,
+  updated_by INT NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (comitato_id, anno)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
