@@ -73,3 +73,13 @@ pagina coinvolta, impatto e passaggi minimi di riproduzione senza dati personali
 - Audit append-only da interfaccia/API: nessuna funzione di modifica o eliminazione log. I nuovi record includono `prev_hash` e `record_hash` SHA-256 a catena.
 - Esportazione audit JSON firmata HMAC-SHA256; chiave `audit-signing.key` fuori document root (`GEEM_PRIVATE_DIR` o cartella privata predefinita), permessi `0600`. La verifica ricontrolla firma, conteggio, hash finale e catena record.
 - Scope: admin Comitato esporta solo il proprio Comitato; super admin in Amministrazione Generale puo esportare lo scope generale o il Comitato selezionato.
+
+## Sincronizzazione bidirezionale
+
+Gli endpoint `sync_export.php` e `sync_import.php` richiedono un token
+condiviso conservato fuori dalla document root e confrontato con
+`hash_equals`. Lo snapshot contiene dati operativi e allegati del solo
+tenant configurato: va trasmesso esclusivamente via HTTPS. Password, segreti
+TOTP, token di sessione e token GPS non vengono mai sincronizzati. I
+conflitti non vengono risolti automaticamente: restano nel registro
+`sync_conflicts` finche' un amministratore non sceglie la versione valida.

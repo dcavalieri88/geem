@@ -170,3 +170,26 @@ GEEM senza autorizzazione scritta.
 
 - Sessioni amministratore/super admin: timeout inattivita 30 minuti, durata massima 8 ore e avviso visivo negli ultimi 5 minuti; altri ruoli invariati.
 - Audit protetto: log non modificabili/eliminabili da interfaccia, hash a catena sui nuovi record, esportazione JSON firmata HMAC-SHA256 con chiave privata fuori document root e verifica firma/catena da Log attivita, con scope Comitato per admin locali.
+
+## Sincronizzazione bidirezionale con GEEM singolo
+
+GEEM Hub puo' allinearsi in entrambe le direzioni con un'installazione GEEM
+singola per un tenant configurato, cosi' un accesso effettuato sul sistema
+sbagliato non crea divergenze permanenti.
+
+- Identita' stabile per UUID su ogni record operativo, hash canonico con
+  riferimenti tradotti per UUID e stato di sincronizzazione per lato.
+- Le modifiche simultanee sullo stesso record non vengono sovrascritte:
+  finiscono in un registro conflitti risolvibile dal super admin.
+- Cancellazioni propagate con tombstone; archiviazioni sincronizzate come
+  normale campo. Allegati rendicontazione trasferiti con verifica SHA-256.
+- Utenti, password e 2FA non vengono sincronizzati; i riferimenti utente
+  viaggiano come username e vengono rimappati localmente.
+- Anteprima dry-run senza scritture, backup JSON automatico prima di ogni
+  applicazione, registro delle esecuzioni e idempotenza.
+
+Configurazione: token condiviso in `sync-token.txt` nella cartella privata
+fuori document root (oppure `GEEM_SYNC_TOKEN_FILE`), URL del peer in
+`GEEM_SYNC_PEER_URL` o `sync-peer.txt`, tenant in `sync-tenant.txt` o
+`GEEM_SYNC_TENANT_NAME`. Il cron notturno chiama
+`sync_import.php?mode=both-apply&trigger=cron` con header `X-Sync-Token`.

@@ -706,3 +706,45 @@ CREATE TABLE IF NOT EXISTS rendicontazione_budget (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (comitato_id, anno)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Sincronizzazione bidirezionale con installazione GEEM singola.
+-- Le colonne sync_uuid sulle tabelle operative vengono aggiunte dal motore
+-- di sincronizzazione alla prima applicazione.
+CREATE TABLE IF NOT EXISTS sync_state (
+  table_name VARCHAR(80) NOT NULL,
+  uuid CHAR(36) NOT NULL,
+  local_id VARCHAR(40) NULL,
+  last_source_hash CHAR(64) NULL,
+  last_local_hash CHAR(64) NULL,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (table_name, uuid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sync_conflicts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  table_name VARCHAR(80) NOT NULL,
+  uuid CHAR(36) NOT NULL,
+  kind VARCHAR(40) NOT NULL,
+  local_hash CHAR(64) NULL,
+  incoming_hash CHAR(64) NULL,
+  incoming_json LONGTEXT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'open',
+  resolution VARCHAR(20) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resolved_at DATETIME NULL,
+  resolved_by VARCHAR(80) NULL,
+  UNIQUE KEY uq_conflict (table_name, uuid, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  direction VARCHAR(40) NOT NULL,
+  trigger_src VARCHAR(20) NOT NULL,
+  mode VARCHAR(10) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  summary_json LONGTEXT NULL,
+  backup_path VARCHAR(255) NULL,
+  started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  finished_at DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -13,7 +13,7 @@ $navEventiPages = ['gestione_eventi.php','evento_dashboard.php','entra_evento.ph
 $navOperativitaActive = in_array($current_page, $navEventiPages, true)
     || strpos($current_page, 'magazzino') === 0
     || in_array($current_page, ['rubrica_volontari.php','gestione_mezzi.php','gestione_radio.php'], true);
-$navAdminActive = in_array($current_page, ['admin_users.php','admin_log.php','gestione_logo.php'], true);
+$navAdminActive = in_array($current_page, ['admin_users.php','admin_log.php','gestione_logo.php','sincronizzazione.php'], true);
 $navAccountActive = in_array($current_page, ['cambia_password.php','sicurezza_2fa.php'], true);
 
 $currentTenantLogo = Tenant::getCurrentLogo();
@@ -54,6 +54,7 @@ $currentTenantId = Tenant::getCurrentId();
             <a href="admin_users.php" class="<?= $current_page === 'admin_users.php' ? 'active' : '' ?>">Utenti</a>
             <a href="admin_log.php" class="<?= $current_page === 'admin_log.php' ? 'active' : '' ?>">Log</a>
             <a href="gestione_logo.php" class="<?= $current_page === 'gestione_logo.php' ? 'active' : '' ?>">Identità Comitato</a>
+            <?php if ($isGeneralAdminNav): ?><a href="sincronizzazione.php" class="<?= $current_page === 'sincronizzazione.php' ? 'active' : '' ?>">Sincronizzazione GEEM</a><?php endif; ?>
             </div></div>
             <?php endif; ?>
             <div class="nav-item align-right <?= $navAccountActive ? 'has-active' : '' ?>" data-dropdown>
