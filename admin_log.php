@@ -14,6 +14,7 @@ if (!User::isAdmin()) {
     exit('Accesso negato: il log attività è riservato agli amministratori.');
 }
 
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') { http_response_code(405); exit('I log audit non possono essere modificati o eliminati.'); }
 $pdo = DB::pdo();
 // Garantisce la tabella anche se il log viene aperto prima di altre azioni.
 User::audit('admin_log_visualizzato', 'audit_log');
@@ -87,7 +88,6 @@ function log_action_label(string $action): string {
         'user_password_reset' => 'Password utente reimpostata',
         'password_reset_link_generated' => 'Link reset password generato',
         'password_reset_admin_generate' => 'Generazione link reset da amministratore',
-        'password_reset_rate_limited' => 'Generazione link reset limitata',
         'password_reset_completed' => 'Reset password completato',
         'user_role_changed' => 'Ruolo utente cambiato',
         'user_status_changed' => 'Stato utente cambiato',
@@ -151,6 +151,15 @@ $queryBase = http_build_query(array_filter([
         </form>
     </div>
 
+    <div class="card-panel">
+        <h2>Audit protetto</h2>
+        <p class="subtitle">I log non possono essere modificati o eliminati dall’interfaccia. L’esportazione è firmata HMAC e contiene hash a catena dei record.</p>
+        <?php if (!empty($_SESSION['audit_verify_result'])): $vr=$_SESSION['audit_verify_result']; unset($_SESSION['audit_verify_result']); ?>
+        <p style="font-weight:700;color:<?= !empty($vr['valid']) ? '#15803d' : '#b91c1c' ?>"><?= !empty($vr['valid']) ? 'Verifica riuscita: firma e catena valide ('.number_format((int)($vr['count']??0),0,',','.').' record).' : 'Verifica fallita: '.log_h(implode('; ',$vr['errors']??[])) ?></p>
+        <?php endif; ?>
+        <form method="POST" action="admin_log_export.php" style="display:inline-block;margin-right:12px"><?= geem_csrf_field() ?><input type="hidden" name="q" value="<?= log_h($search) ?>"><input type="hidden" name="azione" value="<?= log_h($actionFilter) ?>"><input type="hidden" name="da" value="<?= log_h($dateFrom) ?>"><input type="hidden" name="a" value="<?= log_h($dateTo) ?>"><button class="btn" type="submit">Esporta audit firmato</button></form>
+        <form method="POST" action="admin_log_verify.php" enctype="multipart/form-data" style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap"><?= geem_csrf_field() ?><input type="file" name="audit_file" accept="application/json,.json" required><button class="btn btn-secondary" type="submit">Verifica firma</button></form>
+    </div>
     <div class="card-panel">
         <p class="subtitle"><?= number_format($total, 0, ',', '.') ?> registrazioni, pagina <?= $page ?> di <?= $totalPages ?>.</p>
         <table class="table-custom log-table">

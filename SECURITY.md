@@ -66,3 +66,10 @@ pagina coinvolta, impatto e passaggi minimi di riproduzione senza dati personali
   completa, ma validazione strutturale e sanitizzazione. In ambienti con
   requisiti antimalware, aggiungere scansione in quarantena prima della
   promozione del file.
+
+## Sessioni e audit protetto
+
+- Admin e super admin: inattivita massima 30 minuti, sessione massima 8 ore, avviso negli ultimi 5 minuti. Altri ruoli: limiti esistenti invariati.
+- Audit append-only da interfaccia/API: nessuna funzione di modifica o eliminazione log. I nuovi record includono `prev_hash` e `record_hash` SHA-256 a catena.
+- Esportazione audit JSON firmata HMAC-SHA256; chiave `audit-signing.key` fuori document root (`GEEM_PRIVATE_DIR` o cartella privata predefinita), permessi `0600`. La verifica ricontrolla firma, conteggio, hash finale e catena record.
+- Scope: admin Comitato esporta solo il proprio Comitato; super admin in Amministrazione Generale puo esportare lo scope generale o il Comitato selezionato.

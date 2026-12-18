@@ -244,20 +244,23 @@ class User {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
             $col = $pdo->query("SHOW COLUMNS FROM audit_log LIKE 'comitato_id'");
             if (!$col->fetch()) { $pdo->exec("ALTER TABLE audit_log ADD COLUMN comitato_id INT NULL, ADD INDEX idx_audit_comitato (comitato_id, created_at)"); }
-            $stmt = $pdo->prepare(
-                "INSERT INTO audit_log (user_id, role_name, action, entity, entity_id, details, ip_address, comitato_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-            );
-            $stmt->execute([
-                isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
-                $_SESSION['role'] ?? null,
-                substr($action, 0, 80),
-                substr($entity, 0, 80),
-                $entityId === null ? null : substr((string)$entityId, 0, 80),
-                substr($details, 0, 500),
-                $_SERVER['REMOTE_ADDR'] ?? null,
-                Tenant::getCurrentId(),
-            ]);
+            foreach (['prev_hash','record_hash'] as $colName) { $c=$pdo->query("SHOW COLUMNS FROM audit_log LIKE '$colName'"); if (!$c->fetch()) $pdo->exec("ALTER TABLE audit_log ADD COLUMN $colName CHAR(64) NULL"); }
+            $pdo->query("SELECT GET_LOCK('geem_hub_audit_chain', 5)")->fetchColumn();
+            try {
+                $prev = (string)($pdo->query("SELECT record_hash FROM audit_log WHERE record_hash IS NOT NULL ORDER BY id DESC LIMIT 1")->fetchColumn() ?: 'GENESIS');
+                $row = [
+                    'user_id' => isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+                    'role_name' => $_SESSION['role'] ?? null,
+                    'action' => substr($action, 0, 80), 'entity' => substr($entity, 0, 80),
+                    'entity_id' => $entityId === null ? null : substr((string)$entityId, 0, 80),
+                    'details' => substr($details, 0, 500), 'ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
+                    'comitato_id' => Tenant::getCurrentId(), 'created_at' => date('Y-m-d H:i:s'),
+                ];
+                require_once __DIR__ . '/AuditExport.php';
+                $hash = hash('sha256', $prev . '|' . AuditExport::canonical($row));
+                $stmt = $pdo->prepare("INSERT INTO audit_log (user_id, role_name, action, entity, entity_id, details, ip_address, comitato_id, created_at, prev_hash, record_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$row['user_id'],$row['role_name'],$row['action'],$row['entity'],$row['entity_id'],$row['details'],$row['ip_address'],$row['comitato_id'],$row['created_at'],$prev,$hash]);
+            } finally { $pdo->query("SELECT RELEASE_LOCK('geem_hub_audit_chain')")->fetchColumn(); }
         } catch (Throwable $e) {
             error_log('GEEM audit non registrato: ' . $e->getMessage());
         }

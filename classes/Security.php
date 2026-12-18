@@ -99,8 +99,10 @@ function geem_session_start(): void {
     // resta governata dalla scadenza del link missione.
     if (!empty($_SESSION['user_id'])) {
         $now = time();
-        $idleLimit = 12 * 60 * 60;
-        $absoluteLimit = 24 * 60 * 60;
+        $role = strtolower(trim((string)($_SESSION['role'] ?? '')));
+        $isAdminSession = in_array($role, ['administrator', 'admin', 'amministratore'], true) || !empty($_SESSION['is_general_admin']);
+        $idleLimit = $isAdminSession ? 30 * 60 : 12 * 60 * 60;
+        $absoluteLimit = $isAdminSession ? 8 * 60 * 60 : 24 * 60 * 60;
         $lastActivity = (int)($_SESSION['last_activity'] ?? $now);
         $loginTime = (int)($_SESSION['login_time'] ?? $now);
         if (($now - $lastActivity) > $idleLimit || ($now - $loginTime) > $absoluteLimit) {
@@ -124,6 +126,9 @@ function geem_session_start(): void {
         if (empty($_SESSION['login_time'])) {
             $_SESSION['login_time'] = $now;
         }
+        $_SESSION['session_is_admin'] = $isAdminSession;
+        $_SESSION['session_idle_expires_at'] = $now + $idleLimit;
+        $_SESSION['session_absolute_expires_at'] = (int)$_SESSION['login_time'] + $absoluteLimit;
     }
 
     if (!empty($_SESSION['user_id'])) {
@@ -142,7 +147,7 @@ function geem_session_start(): void {
                     }
                     session_destroy();
                     $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
-                    if (!in_array($script, ['login.php','reset_password.php'], true)) {
+                    if (!in_array($script, ['login.php','password_dimenticata.php','reset_password.php'], true)) {
                         header('Location: login.php?timeout=1'); exit;
                     }
                     session_start();

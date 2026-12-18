@@ -143,6 +143,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
   details VARCHAR(500) NULL,
   ip_address VARCHAR(45) NULL,
   comitato_id INT NULL,
+  prev_hash CHAR(64) NULL,
+  record_hash CHAR(64) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_audit_created (created_at),
   INDEX idx_audit_user (user_id),

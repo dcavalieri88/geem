@@ -187,3 +187,8 @@ $currentTenantId = Tenant::getCurrentId();
 })();
 </script>
 <script src="assets/comitato-autocomplete.js?v=20261218switchermobile1" defer></script>
+
+<?php if (!empty($_SESSION['user_id']) && !empty($_SESSION['session_is_admin'])): ?>
+<div id="session-expiry-warning" role="alert" style="display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:2000;background:#991b1b;color:#fff;padding:12px 18px;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.3);font-weight:700;max-width:92vw;text-align:center"></div>
+<script>(function(){var exp=Math.min(<?= (int)($_SESSION['session_idle_expires_at'] ?? 0) ?>,<?= (int)($_SESSION['session_absolute_expires_at'] ?? 0) ?>)*1000;var box=document.getElementById('session-expiry-warning');function tick(){var left=Math.ceil((exp-Date.now())/1000);if(left<=0){window.location.href='login.php?timeout=1';return;}if(left<=300){box.style.display='block';box.textContent='Sessione amministratore in scadenza tra '+Math.floor(left/60)+':'+('0'+(left%60)).slice(-2)+'. Salva il lavoro o ricarica una pagina per restare collegato.';}setTimeout(tick,1000);}tick();})();</script>
+<?php endif; ?>

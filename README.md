@@ -167,3 +167,6 @@ formazione o personalizzazione. Chi offre in rete una versione modificata deve
 però rispettare la AGPL, rendere disponibile il codice sorgente corrispondente
 e non presentare il proprio servizio come ufficiale o approvato dal progetto
 GEEM senza autorizzazione scritta.
+
+- Sessioni amministratore/super admin: timeout inattivita 30 minuti, durata massima 8 ore e avviso visivo negli ultimi 5 minuti; altri ruoli invariati.
+- Audit protetto: log non modificabili/eliminabili da interfaccia, hash a catena sui nuovi record, esportazione JSON firmata HMAC-SHA256 con chiave privata fuori document root e verifica firma/catena da Log attivita, con scope Comitato per admin locali.
