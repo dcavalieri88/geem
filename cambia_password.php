@@ -4,6 +4,8 @@
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/PasswordPolicy.php';
+require_once __DIR__ . '/classes/Totp.php';
 
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php');
@@ -28,8 +30,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = "Token di sicurezza non valido. Riprova.";
     } elseif ($oldPassword === '' || $newPassword === '' || $confirmPassword === '') {
         $error = "Tutti i campi sono obbligatori.";
-    } elseif (strlen($newPassword) < 8) {
-        $error = "La nuova password deve essere lunga almeno 8 caratteri.";
+    } elseif (PasswordPolicy::validate($newPassword) !== null) {
+        $error = PasswordPolicy::validate($newPassword);
     } elseif ($newPassword !== $confirmPassword) {
         $error = "La nuova password e la conferma non coincidono.";
     } else {
@@ -38,11 +40,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user = $stmt->fetch();
 
         if ($user && password_verify($oldPassword, $user['password'])) {
-            $hashedNewPassword = password_hash($newPassword, PASSWORD_DEFAULT);
-            $updateStmt = $pdo->prepare("UPDATE users SET password = ? WHERE id = ?");
-            $updateStmt->execute([$hashedNewPassword, $_SESSION['user_id']]);
+            if (PasswordPolicy::isReused((int)$_SESSION['user_id'], $newPassword)) {
+                $error = 'Non puoi riutilizzare una delle ultime 5 password.';
+            } else {
+            PasswordPolicy::setPassword((int)$_SESSION['user_id'], $newPassword, false);
+            $_SESSION['must_change_password'] = false;
+            User::audit('password_changed','user',(int)$_SESSION['user_id']);
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             $message = "Password modificata con successo!";
+            }
         } else {
             $error = "La vecchia password inserita non è corretta.";
         }
@@ -58,8 +64,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
         :root {
-            --geem-red: #E30613;
-            --geem-dark: #b2040f;
+            --cri-red: #E30613;
+            --cri-dark: #b2040f;
             --bg-base: #f5f5f7;
             --card-bg: #ffffff;
             --text-main: #1d1d1f;
@@ -111,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
 
         .btn { 
-            background: var(--geem-red); 
+            background: var(--cri-red); 
             color: white; 
             border: 0; 
             padding: 12px 20px; 
@@ -154,7 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="command-wrapper">
         <div class="page-header-box">
             <h1>Modifica Password</h1>
-            <p class="subtitle">Aggiorna le credenziali di accesso al tuo account personale.</p>
+            <p class="subtitle">Aggiorna le credenziali di accesso al tuo account personale. Nessuna scadenza periodica: cambia subito la password se compromessa o sospetta. Per amministratori e super admin e fortemente consigliata la 2FA da Sicurezza 2FA.</p><?php if(!empty($_SESSION['must_change_password'])): ?><div class="err">Cambio password obbligatorio: primo accesso, reset amministratore o possibile compromissione.</div><?php endif; ?>
         </div>
 
         <?php if ($message !== ''): ?>
@@ -173,12 +179,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="password" name="old_password" class="form-control" required>
                 </div>
                 <div class="form-group">
-                    <label>Nuova Password (minimo 8 caratteri)</label>
-                    <input type="password" name="new_password" class="form-control" required minlength="8">
+                    <label>Nuova Password (minimo 12 caratteri, passphrase lunga e unica)</label>
+                    <input type="password" name="new_password" class="form-control" required minlength="12">
                 </div>
                 <div class="form-group">
                     <label>Conferma Nuova Password</label>
-                    <input type="password" name="confirm_password" class="form-control" required minlength="8">
+                    <input type="password" name="confirm_password" class="form-control" required minlength="12">
                 </div>
                 <button type="submit" class="btn">Aggiorna Password</button>
             </form>

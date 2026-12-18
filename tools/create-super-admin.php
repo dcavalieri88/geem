@@ -9,6 +9,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../classes/PasswordPolicy.php';
 
 $username = trim((string)(getenv('GEEM_ADMIN_USERNAME') ?: 'admin'));
 $password = (string)(getenv('GEEM_ADMIN_PASSWORD') ?: '');
@@ -16,12 +17,13 @@ $nome = trim((string)(getenv('GEEM_ADMIN_NAME') ?: 'Amministratore'));
 $cognome = trim((string)(getenv('GEEM_ADMIN_SURNAME') ?: 'Generale'));
 $email = trim((string)(getenv('GEEM_ADMIN_EMAIL') ?: ''));
 
-if ($username === '' || strlen($password) < 12) {
-    fwrite(STDERR, "Imposta GEEM_ADMIN_USERNAME e GEEM_ADMIN_PASSWORD (minimo 12 caratteri).\n");
+if ($username === '' || PasswordPolicy::validate($password, $username) !== null) {
+    fwrite(STDERR, "Imposta GEEM_ADMIN_USERNAME e GEEM_ADMIN_PASSWORD conforme alla politica password (minimo 12 caratteri, passphrase unica).\n");
     exit(1);
 }
 
 $pdo = DB::pdo();
+PasswordPolicy::ensureSchema();
 $roleId = $pdo->query("SELECT id FROM roles WHERE name = 'Administrator' LIMIT 1")->fetchColumn();
 if (!$roleId) {
     fwrite(STDERR, "Ruolo Administrator assente: importa prima database/schema.sql.\n");
@@ -41,4 +43,5 @@ $stmt->execute([
     (int)$roleId,
 ]);
 
-echo "Super admin creato: {$username}\n";
+PasswordPolicy::forceChange((int)$pdo->lastInsertId());
+echo "Super admin creato: {$username}. Cambio password obbligatorio al primo accesso.\n";

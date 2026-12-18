@@ -5,6 +5,8 @@ require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/Tenant.php';
+require_once __DIR__ . '/classes/Totp.php';
+require_once __DIR__ . '/classes/PasswordPolicy.php';
 
 $err = '';
 if (!empty($_SESSION['user_id']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -46,7 +48,33 @@ if ($selectedComitato !== '' && isset($comitatiLogos[(string)$selectedComitato])
     $currentLogo = $comitatiLogos[(string)$selectedComitato];
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+$totpPending = !empty($_SESSION['totp_pending']) && is_array($_SESSION['totp_pending']);
+if ($totpPending && (int)($_SESSION['totp_pending']['expires'] ?? 0) < time()) { unset($_SESSION['totp_pending']); $totpPending=false; $err='Verifica scaduta. Accedi di nuovo.'; }
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_verify') {
+    if (!$totpPending) $err='Verifica scaduta. Accedi di nuovo.';
+    else {
+        $pending=$_SESSION['totp_pending']; $selectedComitato=(string)$pending['selected_comitato'];
+        $pendingUser=User::getById((int)$pending['user_id']);
+        $contextOk=$pendingUser && !empty($pendingUser['active']) && (($selectedComitato==='admin_generale' && $pendingUser['comitato_id']===null) || ($selectedComitato!=='admin_generale' && (int)$pendingUser['comitato_id']===(int)$selectedComitato));
+        if (!$contextOk) { unset($_SESSION['totp_pending']); $totpPending=false; $err='Credenziali non valide per il contesto selezionato.'; }
+        elseif (Totp::verifyLogin((int)$pending['user_id'], $_POST['totp_code'] ?? '')) {
+            unset($_SESSION['totp_pending']); session_regenerate_id(true);
+            $_SESSION['user_id']=$pendingUser['id']; $_SESSION['role']=$pendingUser['role_name']; $_SESSION['role_id']=$pendingUser['role_id']; $_SESSION['nome']=$pendingUser['nome']; $_SESSION['cognome']=$pendingUser['cognome'] ?? '';
+            $_SESSION['account_comitato_id']=$pendingUser['comitato_id']===null?null:(int)$pendingUser['comitato_id'];
+            if ($selectedComitato==='admin_generale') { $_SESSION['auth_context']='generale'; $_SESSION['is_general_admin']=true; Tenant::setCurrent(null); }
+            else { $_SESSION['auth_context']='comitato'; $_SESSION['is_general_admin']=false; Tenant::setCurrent((int)$selectedComitato); }
+            $_SESSION['login_time']=time(); $_SESSION['last_activity']=time(); unset($_SESSION['csrf_token']);
+            User::recordLoginAttempt($pending['username'], true); User::audit('login_success_totp','user',$pendingUser['id']);
+            setcookie('geem_last_comitato',$selectedComitato,time()+3600*24*30,'/');
+            $_SESSION['must_change_password']=PasswordPolicy::mustChange((int)$pendingUser['id']); header('Location: '.($_SESSION['must_change_password']?'cambia_password.php':'dashboard.php')); exit;
+        } else {
+            $_SESSION['totp_pending']['attempts']=(int)($pending['attempts'] ?? 0)+1;
+            User::recordLoginAttempt($pending['username'], false); User::audit('login_totp_failed','user',$pending['user_id']);
+            if ($_SESSION['totp_pending']['attempts']>=5) { unset($_SESSION['totp_pending']); $totpPending=false; $err='Troppi codici non validi. Accedi di nuovo.'; }
+            else $err='Codice di autenticazione o recupero non valido.';
+        }
+    }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $selectedComitato = trim($_POST['comitato_id'] ?? '');
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
@@ -70,7 +98,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $comitatoIdParam = ($selectedComitato === 'admin_generale') ? null : (int)$selectedComitato;
         $user = User::authenticate($username, $password, $comitatoIdParam);
         User::recordLoginAttempt($username, (bool)$user);
-        if ($user) {
+        if ($user && Totp::isEnabled((int)$user['id'])) {
+            session_regenerate_id(true);
+            unset($_SESSION['user_id'],$_SESSION['role'],$_SESSION['role_id'],$_SESSION['nome'],$_SESSION['cognome'],$_SESSION['account_comitato_id'],$_SESSION['auth_context'],$_SESSION['is_general_admin'],$_SESSION['comitato_id'],$_SESSION['comitato_nome'],$_SESSION['comitato_logo']);
+            $_SESSION['totp_pending']=['user_id'=>(int)$user['id'],'username'=>$username,'selected_comitato'=>$selectedComitato,'expires'=>time()+300,'attempts'=>0];
+            $totpPending=true; User::audit('login_totp_challenge','user',$user['id']);
+        } elseif ($user) {
             session_regenerate_id(true);
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['role'] = $user['role_name'];
@@ -96,7 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Save choice in cookie for 30 days
             setcookie('geem_last_comitato', $selectedComitato, time() + 3600 * 24 * 30, '/');
 
-            header('Location: dashboard.php');
+            $_SESSION['must_change_password']=PasswordPolicy::mustChange((int)$user['id']); header('Location: '.($_SESSION['must_change_password']?'cambia_password.php':'dashboard.php'));
             exit;
         } elseif ($err === '') {
             unset($_SESSION['user_id'], $_SESSION['role'], $_SESSION['role_id'], $_SESSION['nome'], $_SESSION['cognome'], $_SESSION['account_comitato_id'], $_SESSION['auth_context'], $_SESSION['is_general_admin'], $_SESSION['comitato_id'], $_SESSION['comitato_nome'], $_SESSION['comitato_logo'], $_SESSION['login_time'], $_SESSION['last_activity']);
@@ -231,7 +264,7 @@ $title = 'Login';
       border: 1.5px solid #d2d2d7;
     }
 
-    .btn-geem {
+    .btn-cri {
       width: 100%;
       border: 0;
       border-radius: 8px;
@@ -244,8 +277,8 @@ $title = 'Login';
       margin-top: 6px;
       transition: background 0.2s, transform 0.1s;
     }
-    .btn-geem:hover { background: #b2040f; }
-    .btn-geem:active { transform: scale(0.99); }
+    .btn-cri:hover { background: #b2040f; }
+    .btn-cri:active { transform: scale(0.99); }
 
     .tenant-badge {
       display: inline-block;
@@ -274,7 +307,7 @@ $title = 'Login';
       .form-control { width: 100%; min-height: 50px; padding: .72rem .85rem; font-size: 16px; }
       .form-control::placeholder { font-size: 15px; opacity: 1; }
       #togglePassword { min-height: 44px; font-size: .95rem; }
-      .btn-geem { width: 100%; min-height: 54px; font-size: 1.05rem; }
+      .btn-cri { width: 100%; min-height: 54px; font-size: 1.05rem; }
       .tenant-badge { display: block; width: 100%; margin-top: 12px; padding: 7px 10px; font-size: .85rem; line-height: 1.35; }
       .password-help { font-size: .92rem; }
       .comitato-autocomplete, .comitato-suggestions { width: 100%; max-width: 100%; }
@@ -315,6 +348,12 @@ $title = 'Login';
       <?php endif; ?>
     </div>
 
+    <?php if ($totpPending): ?>
+    <p>Password corretta. Inserisci il codice di Google Authenticator, Microsoft Authenticator oppure un codice di recupero.</p>
+    <form method="post" novalidate><?= geem_csrf_field() ?><input type="hidden" name="action" value="totp_verify">
+      <div class="form-group"><label for="totp_code">Codice di autenticazione</label><input id="totp_code" name="totp_code" class="form-control" required autofocus autocomplete="one-time-code" autocapitalize="characters"></div>
+      <button class="btn-cri" type="submit">Verifica e accedi</button></form>
+    <?php else: ?>
     <form method="post" novalidate id="loginForm">
       <!-- Scelta Comitato Obbligatoria prima di accedere -->
       <div class="form-group">
@@ -354,12 +393,13 @@ $title = 'Login';
                 style="background:none;border:0;padding:6px 0;cursor:pointer;">Mostra password</button>
       </div>
 
-      <button class="btn-geem" type="submit" aria-label="Accedi">Accedi a GEEM Hub</button>
+      <button class="btn-cri" type="submit" aria-label="Accedi">Accedi a GEEM Hub</button>
       <div class="tenant-badge" id="tenantBadge">
         Accesso sicuro multi-tenant isolato
       </div>
       <p class="password-help">Password dimenticata? Rivolgiti a un amministratore GEEM Hub per la reimpostazione.</p>
     </form>
+    <?php endif; ?>
     <nav class="return-links" aria-label="Collegamenti al sito GEEM">
       <a href="../">Torna al sito</a>
       <a href="../accesso.html">Pagina accesso</a>

@@ -15,3 +15,20 @@ pagina coinvolta, impatto e passaggi minimi di riproduzione senza dati personali
 - Solo `assets/image/comitati/` deve essere scrivibile dal server web.
 - Backup cifrati, fuori dal server applicativo, con ripristino provato.
 - Aggiornamenti regolari di PHP, database, server web e TCPDF.
+
+## Password e autenticazione a due fattori
+
+- Password minimo 12 caratteri, passphrase lunga e unica, niente parole
+  prevedibili o username, divieto riuso ultime 5 password.
+- Nessuna scadenza periodica. Cambio obbligatorio al primo accesso, dopo
+  reset amministratore e quando l'amministratore forza il cambio per
+  compromissione o sospetto.
+- TOTP facoltativo compatibile Google Authenticator, Microsoft Authenticator
+  e altre app RFC 6238. QR generato localmente, scadenza configurazione
+  5 minuti con conto alla rovescia, segreto cifrato a riposo.
+- 8 codici di recupero monouso mostrati una sola volta e salvati come hash.
+  L'amministratore puo azzerare la 2FA di un altro utente da Gestione Utenti;
+  nessuno azzera la propria da quella pagina. Per admin unico o super admin
+  senza codici serve procedura di emergenza lato server, senza bypass web.
+- Chiave TOTP fuori document root (`GEEM_PRIVATE_DIR` o cartella privata
+  predefinita), permessi `0600`, backup cifrato e accesso minimo.

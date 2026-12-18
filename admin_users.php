@@ -4,6 +4,8 @@
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/Totp.php';
+require_once __DIR__ . '/classes/PasswordPolicy.php';
 require_once __DIR__ . '/classes/Tenant.php';
 
 if (!isset($_SESSION['user_id']) || !User::isAdmin()) {
@@ -60,15 +62,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $userComitatoId = $activeComitatoId;
     }
 
-    if (strlen($password) < 8) {
-        $message = "La password iniziale deve contenere almeno 8 caratteri.";
+    if (PasswordPolicy::validate($password,$username) !== null) {
+        $message = PasswordPolicy::validate($password,$username);
     } elseif ($username !== '' && $nome !== '' && $cognome !== '') {
         $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
         try {
             $stmt = $pdo->prepare("INSERT INTO users (username, password, nome, cognome, email, role_id, active, comitato_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
             $stmt->execute([$username, $hashedPassword, $nome, $cognome, $email, $role_id, $userComitatoId]);
             $message = "Utente creato con successo per il comitato selezionato!";
-            User::audit('user_created', 'user', $pdo->lastInsertId(), $username . ' comitato_id=' . ($userComitatoId ?? 'generale'));
+            $newUserId=(int)$pdo->lastInsertId(); PasswordPolicy::forceChange($newUserId); User::audit('user_created', 'user', $newUserId, $username . ' comitato_id=' . ($userComitatoId ?? 'generale'));
         } catch (\PDOException $e) {
             $message = "Errore: Username già esistente in questo comitato o dati non validi.";
         }
@@ -99,15 +101,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $newPassword = $_POST['new_password'] ?? '';
 
     $targetUser = $checkUserAccess($userId);
-    if ($targetUser && strlen($newPassword) >= 8) {
-        $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
-        $stmt = $pdo->prepare("UPDATE users SET password = ? WHERE id = ?");
-        $stmt->execute([$hashedPassword, $userId]);
+    if ($targetUser && PasswordPolicy::validate($newPassword) === null) {
+        if (PasswordPolicy::validate($newPassword) !== null || PasswordPolicy::isReused($userId,$newPassword)) { $message='Password non valida o gia utilizzata di recente: usa almeno 12 caratteri e una password nuova.'; }
+        else { PasswordPolicy::setPassword($userId,$newPassword,true);
         $message = "Password aggiornata con successo per l'utente " . htmlspecialchars($targetUser['username']) . ".";
-        User::audit('user_password_reset', 'user', $userId);
+        User::audit('user_password_reset', 'user', $userId); }
     } else {
-        $message = "Errore: utente non trovato, permessi non autorizzati o password inferiore a 8 caratteri.";
+        $message = "Errore: utente non trovato, permessi non autorizzati o password non conforme alla politica.";
     }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'reset_totp') {
+    $userId=(int)($_POST['user_id'] ?? 0); $targetUser=$checkUserAccess($userId);
+    if ($targetUser && $userId !== (int)$_SESSION['user_id']) { Totp::disable($userId); $message='Autenticazione a due fattori azzerata per '.$targetUser['username'].'.'; User::audit('totp_admin_reset','user',$userId); }
+    elseif ($userId === (int)$_SESSION['user_id']) $message='Non puoi azzerare la tua 2FA da qui: usa Sicurezza 2FA oppure un altro amministratore.';
+    else $message='Errore: utente non trovato o permessi non autorizzati.';
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'force_password_change') {
+    $userId=(int)($_POST['user_id'] ?? 0);
+    $targetUser=$checkUserAccess($userId);
+    if($targetUser){PasswordPolicy::forceChange($userId);$message='Cambio password obbligatorio impostato per '.$targetUser['username'].' (compromissione/sospetta).';User::audit('password_force_change','user',$userId);}
+    else $message='Errore: utente non trovato o permessi non autorizzati.';
 }
 
 // UPDATE ROLE
@@ -194,6 +209,7 @@ if ($isGeneralAdmin) {
     $stmtUsers->execute([(int)$activeComitatoId]);
 }
 $users = $stmtUsers->fetchAll(PDO::FETCH_ASSOC);
+$totpEnabledMap = Totp::enabledMap();
 
 $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
 ?>
@@ -206,8 +222,8 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
         :root {
-            --geem-red: #E30613;
-            --geem-dark: #b2040f;
+            --cri-red: #E30613;
+            --cri-dark: #b2040f;
             --bg-base: #f5f5f7;
             --card-bg: #ffffff;
             --text-main: #1d1d1f;
@@ -320,7 +336,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
         
 
         .btn { 
-            background: var(--geem-red); 
+            background: var(--cri-red); 
             color: white; 
             border: 0; 
             padding: 10px 18px; 
@@ -343,12 +359,42 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
 
         
 
-        .action-cell { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
+        .action-cell { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 260px; }
+        .badge-2fa-on { background:#dbeafe; color:#1e40af; padding:4px 10px; border-radius:20px; font-size:.72rem; font-weight:700; display:inline-block; white-space:nowrap; }
+        .badge-2fa-off { background:#f3f4f6; color:#6b7280; padding:4px 10px; border-radius:20px; font-size:.72rem; font-weight:700; display:inline-block; white-space:nowrap; }
+        .btn-2fa-reset { background:#7c3aed; color:#fff; border:none; cursor:pointer; }
+        .btn-2fa-reset:hover { background:#6d28d9; }
+        .btn-2fa-disabled { background:#e5e7eb; color:#6b7280; border:none; cursor:not-allowed; }
 
         @media (max-width: 768px) {
             .command-wrapper { padding: 0 12px; margin: 15px auto; }
             .page-header-box { padding: 18px 20px; border-radius: 16px; }
             .card-panel, .form-box { padding: 15px; border-radius: 14px; }
+        }
+
+        /* Tabella utenti senza scroll orizzontale desktop */
+        .card-panel { overflow: visible; }
+        .table-custom { min-width: 0; table-layout: fixed; width: 100%; }
+        .table-custom th, .table-custom td { white-space: normal; overflow-wrap: anywhere; padding: 10px 7px; }
+        .table-custom th:nth-child(1), .table-custom td:nth-child(1) { width:4%; }
+        .table-custom th:nth-child(2), .table-custom td:nth-child(2) { width:10%; }
+        .table-custom th:nth-child(3), .table-custom td:nth-child(3) { width:12%; }
+        .table-custom th:nth-child(4), .table-custom td:nth-child(4) { width:12%; }
+        .table-custom th:nth-child(5), .table-custom td:nth-child(5) { width:13%; }
+        .table-custom th:nth-child(6), .table-custom td:nth-child(6) { width:10%; }
+        .table-custom th:nth-child(7), .table-custom td:nth-child(7) { width:7%; }
+        .table-custom th:nth-child(8), .table-custom td:nth-child(8) { width:8%; }
+        .table-custom th:nth-child(9), .table-custom td:nth-child(9) { width:24%; }
+        .table-custom select.form-control { width: 100% !important; min-width: 0; }
+        .action-cell { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; min-width:0; width:100%; }
+        .action-cell form { min-width:0; width:100%; }
+        .action-cell form:first-child { grid-column:1 / -1; display:flex !important; }
+        .action-cell input[type="password"] { flex:1 1 auto; min-width:0; width:auto !important; }
+        .action-cell .btn-sm { width:100%; min-height:34px; white-space:normal; line-height:1.15; }
+        .action-cell form:first-child .btn-sm { width:auto; flex:0 0 auto; }
+        @media (max-width: 900px) {
+            .card-panel { overflow-x:auto; }
+            .table-custom { min-width:760px; }
         }
     </style>
 </head>
@@ -392,12 +438,13 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                         <th>Email</th>
                         <th>Ruolo</th>
                         <th>Stato</th>
+                        <th>2FA</th>
                         <th>Azioni Amministrative</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($users)): ?>
-                        <tr><td colspan="8" style="text-align:center; padding: 20px; color: var(--text-muted);">Nessun utente trovato per questo comitato.</td></tr>
+                        <tr><td colspan="9" style="text-align:center; padding: 20px; color: var(--text-muted);">Nessun utente trovato per questo comitato.</td></tr>
                     <?php else: ?>
                         <?php foreach ($users as $u): ?>
                         <tr>
@@ -427,17 +474,26 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                                     <?= $u['active'] ? 'Attivo' : 'Disattivato' ?>
                                 </span>
                             </td>
+                            <td><span class="<?= !empty($totpEnabledMap[(int)$u['id']]) ? 'badge-2fa-on' : 'badge-2fa-off' ?>"><?= !empty($totpEnabledMap[(int)$u['id']]) ? '2FA attiva' : '2FA non attiva' ?></span></td>
                             <td>
                                 <div class="action-cell">
                                     <form method="POST" style="display:inline-flex; gap:4px; margin:0;" onsubmit="return confirm('Vuoi davvero reimpostare la password per <?= htmlspecialchars($u['username'], ENT_QUOTES, 'UTF-8') ?>?');">
                                         <?= geem_csrf_field() ?>
                                         <input type="hidden" name="action" value="change_password">
                                         <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
-                                        <input type="password" name="new_password" placeholder="Nuova pass" class="form-control" style="width: 105px; padding: 4px 6px; font-size: 0.8rem;" minlength="8" autocomplete="new-password" required>
+                                        <input type="password" name="new_password" placeholder="Nuova pass" class="form-control" style="width: 105px; padding: 4px 6px; font-size: 0.8rem;" minlength="12" autocomplete="new-password" required>
                                         <button type="submit" class="btn-sm btn-warning">Cambia</button>
                                     </form>
 
-                                    <?php if ($u['id'] != 1): ?>
+                                    <form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Impostare cambio password obbligatorio al prossimo accesso per compromissione o sospetto?');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="force_password_change"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm btn-warning">Forza cambio password</button></form>
+<?php if (!empty($totpEnabledMap[(int)$u['id']]) && (int)$u['id'] !== (int)$_SESSION['user_id']): ?>
+<form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Azzerare autenticazione a due fattori per questo utente? Dovra riattivarla dal suo profilo.');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="reset_totp"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm btn-2fa-reset" title="Disattiva la 2FA di questo utente">Azzera 2FA</button></form>
+<?php elseif ((int)$u['id'] === (int)$_SESSION['user_id']): ?>
+<button type="button" class="btn-sm btn-2fa-disabled" disabled title="Non puoi azzerare la tua 2FA da qui: usa Sicurezza 2FA oppure un altro amministratore">Azzera 2FA</button>
+<?php else: ?>
+<button type="button" class="btn-sm btn-2fa-disabled" disabled title="2FA non attiva per questo utente">Azzera 2FA</button>
+<?php endif; ?>
+<?php if ($u['id'] != 1): ?>
                                     <form method="POST" style="display:inline; margin:0;">
                                         <?= geem_csrf_field() ?>
                                         <input type="hidden" name="action" value="toggle_status">
@@ -485,7 +541,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                     </div>
                     <div class="form-group">
                         <label>Password Iniziale</label>
-                        <input type="password" name="password" class="form-control" minlength="8" autocomplete="new-password" required>
+                        <input type="password" name="password" class="form-control" minlength="12" autocomplete="new-password" required>
                     </div>
                     <div class="form-group">
                         <label>Nome</label>
@@ -497,7 +553,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                     </div>
                     <div class="form-group">
                         <label>Email</label>
-                        <input type="email" name="email" class="form-control" placeholder="operatore@example.org">
+                        <input type="email" name="email" class="form-control" placeholder="operatore@cri.it">
                     </div>
                     <div class="form-group">
                         <label>Ruolo di Accesso</label>

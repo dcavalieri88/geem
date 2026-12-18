@@ -38,12 +38,46 @@ CREATE TABLE IF NOT EXISTS users (
   role_id INT NOT NULL,
   active TINYINT(1) NOT NULL DEFAULT 1,
   comitato_id INT NULL,
+  must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+  password_changed_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_users_username_comitato (username, comitato_id),
   INDEX idx_users_comitato (comitato_id),
   INDEX idx_users_email (email),
   CONSTRAINT fk_users_role FOREIGN KEY (role_id) REFERENCES roles(id),
   CONSTRAINT fk_users_comitato FOREIGN KEY (comitato_id) REFERENCES comitati(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS user_password_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_pwd_history_user (user_id, created_at),
+  CONSTRAINT fk_pwd_history_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS user_totp (
+  user_id INT NOT NULL PRIMARY KEY,
+  secret_enc TEXT NOT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 0,
+  last_counter BIGINT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  enabled_at DATETIME NULL,
+  expires_at DATETIME NULL,
+  INDEX idx_user_totp_enabled (enabled),
+  CONSTRAINT fk_user_totp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS user_totp_recovery (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  code_hash CHAR(64) NOT NULL,
+  used_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_totp_recovery (user_id, code_hash),
+  INDEX idx_totp_recovery_user (user_id, used_at),
+  CONSTRAINT fk_totp_recovery_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS tenant_info (

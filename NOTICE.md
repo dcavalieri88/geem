@@ -33,6 +33,15 @@ nelle pagine.
 - **Google Maps** e **WhatsApp** - solo link di uscita generati dall'applicazione;
   nessun SDK incluso. Uso soggetto alle condizioni dei rispettivi fornitori.
 
+## Standard e app authenticator
+
+- **TOTP** e uno standard aperto definito da RFC 6238; implementazione nel
+  codice GEEM Hub, nessuna licenza o servizio esterno richiesto.
+- **Google Authenticator** e **Microsoft Authenticator** sono app gratuite
+  dei rispettivi fornitori, collegate solo con link ufficiali di download.
+  GEEM Hub non invia loro segreti TOTP e non richiede account Google o
+  Microsoft per la verifica dei codici.
+
 ## Marchi e loghi
 
 Il logo GEEM predefinito incluso in `assets/image/logo-geem-default.png` fa

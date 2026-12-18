@@ -9,17 +9,21 @@ $roleName = $_SESSION['role'] ?? 'Utente';
 $isAdminNav = User::isAdmin();
 $isGeneralAdminNav = User::isGeneralAdmin();
 
+$navEventiPages = ['gestione_eventi.php','evento_dashboard.php','entra_evento.php','brogliaccio.php','brogliaccio_evento.php','censimento.php','gestione_forze.php','strutture.php','pma.php','pma_monitor.php','tracciamento.php','mappa_secondaria.php'];
+$navOperativitaActive = in_array($current_page, $navEventiPages, true)
+    || strpos($current_page, 'magazzino') === 0
+    || in_array($current_page, ['rubrica_volontari.php','gestione_mezzi.php','gestione_radio.php'], true);
+$navAdminActive = in_array($current_page, ['admin_users.php','admin_log.php','gestione_logo.php'], true);
+$navAccountActive = in_array($current_page, ['cambia_password.php','sicurezza_2fa.php'], true);
+
 $currentTenantLogo = Tenant::getCurrentLogo();
 $currentTenantName = Tenant::getCurrentName();
 $currentTenantId = Tenant::getCurrentId();
 ?>
-<link rel="stylesheet" href="assets/geem.css?v=20261218switchermobile1">
+<link rel="stylesheet" href="assets/geem.css?v=20261218menu1">
 <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261218switchermobile1">
-<style>
-.nav-links { flex-wrap:wrap; justify-content:center; min-width:0; }
-</style>
 <div class="navbar-container">
-    <nav class="app-navbar-island">
+    <nav class="app-navbar-island" aria-label="Menu principale">
         <div class="nav-brand">
             <a href="dashboard.php" class="brand-link" title="Dashboard">
                 <img src="<?= htmlspecialchars($currentTenantLogo) ?>" alt="Logo Comitato" class="nav-tenant-logo">
@@ -31,20 +35,33 @@ $currentTenantId = Tenant::getCurrentId();
         </div>
         
         <div class="nav-links" id="navLinks">
-            <a href="dashboard.php" class="<?= $current_page === 'dashboard.php' ? 'active' : '' ?>">Dashboard</a>
-            <a href="gestione_eventi.php" class="<?= $current_page === 'gestione_eventi.php' ? 'active' : '' ?>">Eventi</a>
-            <a href="magazzino.php" class="<?= strpos($current_page, 'magazzino') !== false ? 'active' : '' ?>">Magazzino</a>
+            <a href="dashboard.php" class="nav-top-link <?= $current_page === 'dashboard.php' ? 'active' : '' ?>">Dashboard</a>
+            <div class="nav-item <?= $navOperativitaActive ? 'has-active' : '' ?>" data-dropdown>
+            <button type="button" class="nav-dropdown-btn" aria-haspopup="true" aria-expanded="false" aria-controls="nav-operativita">Operatività</button>
+            <div class="nav-dropdown-panel" id="nav-operativita">
+            <a href="gestione_eventi.php" class="<?= in_array($current_page, $navEventiPages, true) ? 'active' : '' ?>">Eventi</a>
+            <a href="magazzino.php" class="<?= strpos($current_page, 'magazzino') === 0 ? 'active' : '' ?>">Magazzino</a>
             <a href="rubrica_volontari.php" class="<?= $current_page === 'rubrica_volontari.php' ? 'active' : '' ?>">Volontari</a>
             <a href="gestione_mezzi.php" class="<?= $current_page === 'gestione_mezzi.php' ? 'active' : '' ?>">Mezzi</a>
             <a href="gestione_radio.php" class="<?= $current_page === 'gestione_radio.php' ? 'active' : '' ?>">Radio</a>
-            <a href="reportistica.php" class="<?= $current_page === 'reportistica.php' ? 'active' : '' ?>">Report</a>
-            <?php if ($currentTenantId !== null): ?><a href="rendicontazione.php" class="<?= $current_page === 'rendicontazione.php' ? 'active' : '' ?>">Rendicontazione</a><?php endif; ?>
-            <a href="cambia_password.php" class="<?= $current_page === 'cambia_password.php' ? 'active' : '' ?>">Password</a>
+            </div></div>
+            <?php if ($currentTenantId !== null): ?><a href="rendicontazione.php" class="nav-top-link <?= $current_page === 'rendicontazione.php' ? 'active' : '' ?>">Rendicontazione</a><?php endif; ?>
+            <a href="reportistica.php" class="nav-top-link <?= $current_page === 'reportistica.php' ? 'active' : '' ?>">Report</a>
             <?php if ($isAdminNav): ?>
-                <a href="admin_users.php" class="<?= $current_page === 'admin_users.php' ? 'active' : '' ?>">Utenti</a>
-                <a href="gestione_logo.php" class="<?= $current_page === 'gestione_logo.php' ? 'active' : '' ?>" title="Loghi e intestazione fiscale Comitato">Identità Comitato</a>
-                <a href="admin_log.php" class="<?= $current_page === 'admin_log.php' ? 'active' : '' ?>">Log</a>
+            <div class="nav-item align-right <?= $navAdminActive ? 'has-active' : '' ?>" data-dropdown>
+            <button type="button" class="nav-dropdown-btn" aria-haspopup="true" aria-expanded="false" aria-controls="nav-amministrazione">Amministrazione</button>
+            <div class="nav-dropdown-panel" id="nav-amministrazione">
+            <a href="admin_users.php" class="<?= $current_page === 'admin_users.php' ? 'active' : '' ?>">Utenti</a>
+            <a href="admin_log.php" class="<?= $current_page === 'admin_log.php' ? 'active' : '' ?>">Log</a>
+            <a href="gestione_logo.php" class="<?= $current_page === 'gestione_logo.php' ? 'active' : '' ?>">Identità Comitato</a>
+            </div></div>
             <?php endif; ?>
+            <div class="nav-item align-right <?= $navAccountActive ? 'has-active' : '' ?>" data-dropdown>
+            <button type="button" class="nav-dropdown-btn" aria-haspopup="true" aria-expanded="false" aria-controls="nav-account">Account</button>
+            <div class="nav-dropdown-panel" id="nav-account">
+            <a href="cambia_password.php" class="<?= $current_page === 'cambia_password.php' ? 'active' : '' ?>">Password</a>
+            <a href="sicurezza_2fa.php" class="<?= $current_page === 'sicurezza_2fa.php' ? 'active' : '' ?>">Sicurezza 2FA</a>
+            </div></div>
         </div>
 
         <div class="nav-actions">
@@ -76,34 +93,97 @@ $currentTenantId = Tenant::getCurrentId();
 </div>
 
 
+
 <script>
-function toggleMobileMenu(event) {
-    if (event) event.stopPropagation();
-    const navLinks = document.getElementById('navLinks');
-    const btn = document.getElementById('mobileMenuBtn');
+(function () {
+    var navLinks = document.getElementById('navLinks');
+    var menuBtn = document.getElementById('mobileMenuBtn');
     if (!navLinks) return;
-    const open = navLinks.classList.toggle('open');
-    navLinks.classList.toggle('show', open);
-    if (btn) {
-        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        btn.setAttribute('aria-label', open ? 'Chiudi menu' : 'Apri menu');
+    var items = Array.prototype.slice.call(navLinks.querySelectorAll('.nav-item[data-dropdown]'));
+
+    function setOpen(item, open) {
+        item.classList.toggle('open', open);
+        var btn = item.querySelector('.nav-dropdown-btn');
+        if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
-}
-document.addEventListener('click', function (event) {
-    const navLinks = document.getElementById('navLinks');
-    const btn = document.getElementById('mobileMenuBtn');
-    if (!navLinks || !navLinks.classList.contains('open')) return;
-    if (!navLinks.contains(event.target) && !(btn && btn.contains(event.target))) {
+    function closeDropdowns(except) {
+        items.forEach(function (item) { if (item !== except) setOpen(item, false); });
+    }
+    function closeMobile() {
         navLinks.classList.remove('open', 'show');
-        if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-label', 'Apri menu'); }
+        if (menuBtn) {
+            menuBtn.setAttribute('aria-expanded', 'false');
+            menuBtn.setAttribute('aria-label', 'Apri menu');
+        }
     }
-});
-document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape') return;
-    const navLinks = document.getElementById('navLinks');
-    const btn = document.getElementById('mobileMenuBtn');
-    if (navLinks) navLinks.classList.remove('open', 'show');
-    if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-label', 'Apri menu'); }
-});
+    window.toggleMobileMenu = function (event) {
+        if (event) event.stopPropagation();
+        var open = navLinks.classList.toggle('open');
+        navLinks.classList.toggle('show', open);
+        if (menuBtn) {
+            menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            menuBtn.setAttribute('aria-label', open ? 'Chiudi menu' : 'Apri menu');
+        }
+        if (!open) closeDropdowns(null);
+    };
+
+    items.forEach(function (item) {
+        var btn = item.querySelector('.nav-dropdown-btn');
+        var panel = item.querySelector('.nav-dropdown-panel');
+        if (!btn || !panel) return;
+        btn.addEventListener('click', function (event) {
+            event.stopPropagation();
+            var willOpen = !item.classList.contains('open');
+            closeDropdowns(item);
+            setOpen(item, willOpen);
+        });
+        item.addEventListener('mouseenter', function () {
+            if (window.innerWidth > 1050) { closeDropdowns(item); setOpen(item, true); }
+        });
+        item.addEventListener('mouseleave', function () {
+            if (window.innerWidth > 1050 && !item.contains(document.activeElement)) setOpen(item, false);
+        });
+        btn.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                closeDropdowns(item); setOpen(item, true);
+                var links = panel.querySelectorAll('a, button');
+                if (links.length) links[event.key === 'ArrowDown' ? 0 : links.length - 1].focus();
+            }
+        });
+        panel.addEventListener('keydown', function (event) {
+            var links = Array.prototype.slice.call(panel.querySelectorAll('a, button'));
+            var index = links.indexOf(document.activeElement);
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                var next = event.key === 'ArrowDown'
+                    ? links[(index + 1) % links.length]
+                    : links[(index - 1 + links.length) % links.length];
+                if (next) next.focus();
+            } else if (event.key === 'Home' && links.length) {
+                event.preventDefault(); links[0].focus();
+            } else if (event.key === 'End' && links.length) {
+                event.preventDefault(); links[links.length - 1].focus();
+            }
+        });
+    });
+
+    document.addEventListener('click', function (event) {
+        if (!navLinks.contains(event.target)) {
+            closeDropdowns(null);
+            if (window.innerWidth <= 1050 && !(menuBtn && menuBtn.contains(event.target))) closeMobile();
+        }
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        var openItem = navLinks.querySelector('.nav-item.open');
+        closeDropdowns(null);
+        if (window.innerWidth <= 1050) closeMobile();
+        if (openItem) {
+            var btn = openItem.querySelector('.nav-dropdown-btn');
+            if (btn) btn.focus();
+        }
+    });
+})();
 </script>
 <script src="assets/comitato-autocomplete.js?v=20261218switchermobile1" defer></script>

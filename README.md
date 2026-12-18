@@ -21,6 +21,11 @@ installazione e selezionare il Comitato su cui operare.
   lettura. Gli admin Comitato restano bloccati nel proprio Comitato; solo il
   super admin puo cambiare Comitato.
 - Audit, archivio recuperabile e ricerca con filtri e paginazione.
+- Menu con sottomenu Operativita, Amministrazione e Account.
+- Autenticazione a due fattori TOTP facoltativa: QR generato localmente e
+  mostrato a video, scadenza configurazione 5 minuti con conto alla rovescia,
+  8 codici di recupero monouso, link ufficiali Google/Microsoft Authenticator
+  e azzeramento 2FA da Gestione Utenti.
 
 ## Requisiti
 
@@ -30,7 +35,9 @@ installazione e selezionare il Comitato su cui operare.
 - Server web Apache o Nginx con HTTPS. Su Apache e fornito `.htaccess`.
 - TCPDF per i PDF: vedi `libs/tcpdf/README.md`.
 - Cartella scrivibile `assets/image/comitati/` per i loghi caricati.
-- Cartella privata fuori dalla document root per gli allegati di
+- Estensione PHP `sodium` consigliata per cifrare i segreti TOTP; in assenza
+  viene usato AES-256-GCM tramite OpenSSL.
+- Cartella privata fuori dalla document root per chiave TOTP e allegati di
   rendicontazione: il codice usa una cartella `geemt-rendicontazione-allegati`
   tre livelli sopra la cartella applicativa. Verificare permessi `0700` e che
   non sia raggiungibile via web.
@@ -55,6 +62,7 @@ installazione e selezionare il Comitato su cui operare.
    export GEEM_DB_USER=geem_hub
    export GEEM_DB_PASSWORD='password-lunga-e-casuale'
    export GEEM_SALA_TELEFONO='+390000000000' # opzionale, pulsanti chiamata/WhatsApp squadre
+   export GEEM_PRIVATE_DIR='/percorso/privato/geem-hub-private' # opzionale, chiave TOTP fuori document root
    ```
 
    In alternativa copia `config/local.example.php` in `config/local.php` e
@@ -84,8 +92,17 @@ installazione e selezionare il Comitato su cui operare.
 - Servi l'applicazione solo via HTTPS.
 - Non committare mai `config/local.php`, dump, log, upload o allegati.
 - Tieni database, allegati privati e backup fuori dalla document root.
-- Usa password lunghe e uniche; le password applicative sono salvate con
-  `password_hash`.
+- Politica password: minimo 12 caratteri, passphrase lunga e unica, divieto
+  parole prevedibili/username e riuso ultime 5 password. Nessuna scadenza
+  periodica: cambio obbligatorio al primo accesso, dopo reset amministratore
+  o in caso di compromissione/sospetto. Blocco tentativi e audit attivi.
+- TOTP facoltativo per ogni utente e fortemente consigliato ad amministratori
+  e super admin. Il QR di configurazione scade dopo 5 minuti; i codici di
+  recupero sono mostrati una sola volta e salvati come hash. La chiave di
+  cifratura TOTP sta in `GEEM_PRIVATE_DIR` o, in assenza, in
+  `geem-hub-private/totp.key` tre livelli sopra la cartella applicativa:
+  proteggila con permessi `0600`, includila nei backup cifrati e non
+  pubblicarla mai. Senza chiave i segreti TOTP esistenti non sono recuperabili.
 - Aggiorna PHP, MySQL/MariaDB e TCPDF; fai backup cifrati e prova il ripristino.
 - Prima di un uso reale con dati personali o sanitari, completa valutazione
   privacy, ruoli, conservazione, registro trattamenti e procedure di accesso.

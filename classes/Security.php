@@ -126,6 +126,10 @@ function geem_session_start(): void {
         }
     }
 
+    if (!empty($_SESSION['user_id']) && !empty($_SESSION['must_change_password'])) {
+        $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
+        if (!in_array($script, ['cambia_password.php','logout.php','login.php'], true)) { header('Location: cambia_password.php'); exit; }
+    }
     geem_csrf_verify_or_fail();
     geem_audit_post_request();
 }
