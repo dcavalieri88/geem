@@ -110,3 +110,14 @@ come richiesto dalla sezione 13 della AGPL.
 
 Dipendenze e servizi di terze parti restano soggetti alle rispettive licenze e
 condizioni: vedi `NOTICE.md`.
+
+## Nome, logo e servizi a pagamento
+
+Il codice è distribuito con licenza GNU AGPL v3. Nome e logo GEEM e GEEM Hub
+non sono concessi in licenza dalla AGPL: consulta `TRADEMARK.md`.
+
+La AGPL non vieta servizi a pagamento di installazione, hosting, assistenza,
+formazione o personalizzazione. Chi offre in rete una versione modificata deve
+però rispettare la AGPL, rendere disponibile il codice sorgente corrispondente
+e non presentare il proprio servizio come ufficiale o approvato dal progetto
+GEEM senza autorizzazione scritta.
