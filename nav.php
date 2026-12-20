@@ -1,6 +1,4 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/OrganizationType.php';
@@ -27,7 +25,7 @@ $currentTenantName = Tenant::getCurrentName();
 $currentTenantId = Tenant::getCurrentId();
 ?>
 <link rel="stylesheet" href="assets/geem.css?v=20261220multiorg1">
-<link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg1">
+<link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
 <script>document.body.classList.add(<?= json_encode(Tenant::themeClass()) ?>);</script>
 <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261218switchermobile1">
 <div class="navbar-container">

@@ -11,10 +11,10 @@ class OrganizationType {
 
     public static function all(): array {
         return [
-            self::CROCE_ROSSA => ['label'=>'Croce Rossa','singular'=>'Comitato','plural'=>'Comitati','pma'=>true,'primary'=>'#E30613','dark'=>'#b2040f','accent'=>'#fee2e2','on_primary'=>'#ffffff'],
-            self::PROTEZIONE_CIVILE => ['label'=>'Protezione Civile','singular'=>'Organizzazione','plural'=>'Organizzazioni','pma'=>false,'primary'=>'#0057a8','dark'=>'#003d75','accent'=>'#ffcc00','on_primary'=>'#ffffff'],
-            self::ANPAS => ['label'=>'ANPAS','singular'=>'Associazione','plural'=>'Associazioni','pma'=>true,'primary'=>'#007a3d','dark'=>'#005c2e','accent'=>'#e6f4ec','on_primary'=>'#ffffff'],
-            self::MISERICORDIE => ['label'=>'Misericordie','singular'=>'Misericordia','plural'=>'Misericordie','pma'=>true,'primary'=>'#6d28d9','dark'=>'#4c1d95','accent'=>'#ede9fe','on_primary'=>'#ffffff'],
+            self::CROCE_ROSSA => ['label'=>'Croce Rossa','singular'=>'Comitato','plural'=>'Comitati','pma'=>true,'primary'=>'#D71920','dark'=>'#A90410','secondary'=>'#ffffff','accent'=>'#fff1f2','on_primary'=>'#ffffff','on_accent'=>'#7f1d1d'],
+            self::PROTEZIONE_CIVILE => ['label'=>'Protezione Civile','singular'=>'Organizzazione','plural'=>'Organizzazioni','pma'=>false,'primary'=>'#0057A8','dark'=>'#003D75','secondary'=>'#FFCC00','accent'=>'#FFCC00','on_primary'=>'#ffffff','on_accent'=>'#003D75'],
+            self::ANPAS => ['label'=>'ANPAS','singular'=>'Associazione','plural'=>'Associazioni','pma'=>true,'primary'=>'#C2410C','dark'=>'#9A3412','secondary'=>'#F97316','accent'=>'#ffffff','on_primary'=>'#ffffff','on_accent'=>'#9A3412'],
+            self::MISERICORDIE => ['label'=>'Misericordie','singular'=>'Misericordia','plural'=>'Misericordie','pma'=>true,'primary'=>'#006FA8','dark'=>'#00537F','secondary'=>'#35B6E9','accent'=>'#FFD200','on_primary'=>'#ffffff','on_accent'=>'#003B57'],
         ];
     }
     public static function normalize(?string $type): string {
@@ -58,6 +58,8 @@ class OrganizationType {
             volontari INT NULL,
             mezzi INT NULL,
             radio INT NULL,
+            admin_username VARCHAR(64) NULL,
+            admin_password_hash VARCHAR(255) NULL,
             dichiarazione_autorizzazione TINYINT(1) NOT NULL DEFAULT 0,
             accettazione_termini TINYINT(1) NOT NULL DEFAULT 0,
             termini_versione VARCHAR(20) NOT NULL,
@@ -76,6 +78,10 @@ class OrganizationType {
             INDEX idx_richieste_piva (partita_iva),
             INDEX idx_richieste_email (email)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        foreach(['admin_username'=>"VARCHAR(64) NULL",'admin_password_hash'=>"VARCHAR(255) NULL"] as $col=>$def){
+            $stmt=$pdo->query("SHOW COLUMNS FROM richieste_attivazione LIKE '" . $col . "'");
+            if(!$stmt || !$stmt->fetch()) $pdo->exec("ALTER TABLE richieste_attivazione ADD COLUMN `$col` $def");
+        }
         $pdo->exec("CREATE TABLE IF NOT EXISTS richieste_attivazione_attempts (
             id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             ip_hash CHAR(64) NOT NULL,

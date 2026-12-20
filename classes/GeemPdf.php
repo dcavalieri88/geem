@@ -1,6 +1,4 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 /**
  * Template PDF unico GEEM.
  *
@@ -32,6 +30,9 @@ class GeemPdf extends TCPDF
     private string $contatti;
     private string $logoTenant;
     private string $logoSecondario;
+    private array $orgPrimaryRgb = [215,25,32];
+    private array $orgSecondaryRgb = [255,255,255];
+    private string $orgLabel = 'Croce Rossa';
 
     /**
      * @param string $orientamento P verticale, L orizzontale
@@ -50,11 +51,14 @@ class GeemPdf extends TCPDF
         $this->contatti = $tenant['contatti'];
         $this->logoTenant = $tenant['logo'];
         $this->logoSecondario = $tenant['logo_secondario'];
+        $this->orgPrimaryRgb = $tenant['org_primary_rgb'] ?? $this->orgPrimaryRgb;
+        $this->orgSecondaryRgb = $tenant['org_secondary_rgb'] ?? $this->orgSecondaryRgb;
+        $this->orgLabel = $tenant['org_label'] ?? $this->orgLabel;
         $this->titoloIntestazione = trim((string)($opzioni['titolo_intestazione'] ?? $titoloDocumento));
         $this->etichettaFooter = trim((string)($opzioni['footer'] ?? ''));
 
         $this->SetCreator('GEEM');
-        $this->SetAuthor($this->comitato);
+        $this->SetAuthor($this->denominazione);
         $this->SetTitle($titoloDocumento);
         if (!empty($opzioni['oggetto'])) {
             $this->SetSubject((string)$opzioni['oggetto']);
@@ -96,14 +100,29 @@ class GeemPdf extends TCPDF
             if (!$comitato) return $fallback;
             $nome = trim((string)($comitato['nome'] ?? ''));
             $dati = $fallback;
-            $dati['comitato'] = stripos($nome, 'Comitato') === 0 ? $nome : 'Comitato di ' . $nome;
-            $dati['denominazione'] = $dati['comitato'];
+            if (!class_exists('OrganizationType')) require_once __DIR__ . '/OrganizationType.php';
+            $orgType = OrganizationType::normalize($comitato['tipo_organizzazione'] ?? null);
+            $meta = OrganizationType::meta($orgType);
+            $hexRgb = static function(string $hex): array { $hex=ltrim($hex,'#'); return [hexdec(substr($hex,0,2)),hexdec(substr($hex,2,2)),hexdec(substr($hex,4,2))]; };
+            $dati['org_primary_rgb'] = $hexRgb($meta['primary']);
+            $dati['org_secondary_rgb'] = $hexRgb($meta['secondary']);
+            $dati['org_label'] = $meta['label'];
+            if ($orgType === OrganizationType::CROCE_ROSSA) {
+                $dati['comitato'] = stripos($nome, 'Comitato') === 0 ? $nome : 'Comitato di ' . $nome;
+                $dati['denominazione'] = 'Croce Rossa Italiana - ' . $dati['comitato'];
+            } else {
+                $dati['comitato'] = $nome;
+                $dati['denominazione'] = $nome;
+            }
             $logoPath = dirname(__DIR__) . '/' . ltrim(Tenant::getLogoFor($tenantId), '/\\');
             if (is_file($logoPath)) $dati['logo'] = $logoPath;
             $secondary = Tenant::getSecondaryLogoFor($tenantId);
             if ($secondary) {
                 $secondaryPath = dirname(__DIR__) . '/' . ltrim($secondary, '/\\');
                 if (is_file($secondaryPath)) $dati['logo_secondario'] = $secondaryPath;
+            } elseif ($tenantId === 1) {
+                $opem = dirname(__DIR__) . '/assets/image/pdf/Opem.png';
+                if (is_file($opem)) $dati['logo_secondario'] = $opem;
             }
             $info = Tenant::getInfo($tenantId);
             if (!empty($info['nome_esteso'])) $dati['denominazione'] = trim((string)$info['nome_esteso']);
@@ -146,20 +165,22 @@ class GeemPdf extends TCPDF
         $this->SetXY($centerX, $startY);
         $this->MultiCell($centerW, 5, $this->denominazione, 0, 'C', false, 1);
         $this->SetX($centerX);
-        $this->SetTextColor(227, 6, 19);
+        $this->SetTextColor(...$this->orgPrimaryRgb);
         $this->SetFont('helvetica', 'B', 9);
-        $this->Cell($centerW, 4.5, self::AREA, 0, 1, 'C');
+        $this->Cell($centerW, 4.5, ($this->orgLabel === 'Croce Rossa' ? self::AREA : $this->orgLabel . ' • Area Operazioni, Emergenza e Soccorsi'), 0, 1, 'C');
         $this->SetTextColor(85, 85, 85);
         $this->SetFont('helvetica', '', 7.5);
         if ($this->indirizzo !== '') { $this->SetX($centerX); $this->Cell($centerW, 3.5, $this->indirizzo, 0, 1, 'C'); }
         if ($this->datiFiscali !== '') { $this->SetX($centerX); $this->Cell($centerW, 3.5, $this->datiFiscali, 0, 1, 'C'); }
         $this->SetLineWidth(0.4);
-        $this->SetDrawColor(227, 6, 19);
+        $this->SetDrawColor(...$this->orgPrimaryRgb);
         $this->Line(10, 33, $this->getPageWidth() - 10, 33);
+        $this->SetDrawColor(...$this->orgSecondaryRgb);
+        $this->Line(10, 33.7, $this->getPageWidth() - 10, 33.7);
 
         if ($this->titoloIntestazione !== '') {
             $this->SetY(35);
-            $this->SetTextColor(227, 6, 19);
+            $this->SetTextColor(...$this->orgPrimaryRgb);
             $this->SetFont('helvetica', 'B', 11);
             $this->Cell(0, 6, mb_strtoupper($this->titoloIntestazione), 0, 1, 'L');
         }

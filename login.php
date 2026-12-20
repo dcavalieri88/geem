@@ -1,6 +1,4 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
@@ -167,6 +165,7 @@ $title = 'Login';
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= e($title) ?> • GEEM Hub</title>
+  <link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
   <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261220multiorg1">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -273,8 +272,8 @@ $title = 'Login';
     }
     .form-control:focus { 
       outline: none; 
-      border-color: #E30613; 
-      box-shadow: 0 0 0 3px rgba(227, 6, 19, 0.15); 
+      border-color: var(--org-primary,#D71920); 
+      box-shadow: 0 0 0 3px color-mix(in srgb,var(--org-primary,#D71920) 20%,transparent); 
     }
 
     .comitato-select {
@@ -288,7 +287,7 @@ $title = 'Login';
       width: 100%;
       border: 0;
       border-radius: 8px;
-      background: #E30613;
+      background: var(--org-primary,#D71920); box-shadow: inset 0 -4px var(--org-secondary,#fff);
       color: #fff;
       padding: 0.8rem;
       font-size: 1rem;
@@ -297,7 +296,7 @@ $title = 'Login';
       margin-top: 6px;
       transition: background 0.2s, transform 0.1s;
     }
-    .btn-cri:hover { background: #b2040f; }
+    .btn-cri:hover { background: var(--org-dark,#A90410); }
     .btn-cri:active { transform: scale(0.99); }
 
     .tenant-badge {
@@ -339,20 +338,21 @@ $title = 'Login';
 
 
     .return-links { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; padding-top:16px; border-top:1px solid #e5e7eb; }
-    .return-links a { display:flex; align-items:center; justify-content:center; min-height:44px; padding:9px 10px; border:1px solid #d2d2d7; border-radius:9px; background:#fff; color:#b2040f; font-size:.92rem; font-weight:700; line-height:1.25; text-align:center; text-decoration:none; overflow-wrap:anywhere; }
-    .return-links a:hover, .return-links a:focus-visible { border-color:#E30613; background:#fff5f5; outline:none; }
+    .return-links a { display:flex; align-items:center; justify-content:center; min-height:44px; padding:9px 10px; border:1px solid #d2d2d7; border-radius:9px; background:#fff; color:var(--org-dark,#A90410); font-size:.92rem; font-weight:700; line-height:1.25; text-align:center; text-decoration:none; overflow-wrap:anywhere; }
+    .return-links a:hover, .return-links a:focus-visible { border-color:var(--org-primary,#D71920); background:var(--org-accent,#fff1f2); outline:none; }
     @media (max-width: 380px) { .return-links { grid-template-columns:1fr; } }
 
     
     body{transition:background .25s ease}
-    body.org-protezione-civile{background:linear-gradient(135deg,#0057a8 0%,#003d75 72%,#ffcc00 145%)}
-    body.org-anpas{background:linear-gradient(135deg,#007a3d 0%,#005c2e 100%)}
-    body.org-misericordie{background:linear-gradient(135deg,#6d28d9 0%,#4c1d95 100%)}
+    body.org-croce-rossa{background:linear-gradient(135deg,#D71920 0%,#A90410 72%,#ffffff 150%)}
+    body.org-protezione-civile{background:linear-gradient(135deg,#0057A8 0%,#003D75 72%,#FFCC00 145%)}
+    body.org-anpas{background:linear-gradient(135deg,#F97316 0%,#C2410C 58%,#ffffff 150%)}
+    body.org-misericordie{background:linear-gradient(135deg,#35B6E9 0%,#006FA8 58%,#FFD200 145%)}
     .org-paths{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:4px 0 16px;text-align:left}
     .org-path{position:relative;display:block;border:2px solid #d2d2d7;border-radius:12px;padding:11px 10px;cursor:pointer;background:#fff;font-weight:750;line-height:1.25}
     .org-path small{display:block;margin-top:3px;color:#64748b;font-weight:600}
     .org-path input{position:absolute;opacity:0;pointer-events:none}
-    .org-path:has(input:checked){border-color:var(--path-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--path-color) 18%,transparent)}
+    .org-path:has(input:checked){border-color:var(--path-color);box-shadow:inset 0 -5px var(--path-accent),0 0 0 3px color-mix(in srgb,var(--path-color) 18%,transparent)}
     .org-path:focus-within{outline:3px solid rgba(0,87,168,.25);outline-offset:2px}
     .request-link{display:block;margin-top:12px;color:#334155;font-size:.92rem}
     .admin-link{margin-top:10px;background:none;border:0;color:#475569;text-decoration:underline;cursor:pointer;font:inherit;font-size:.9rem;min-height:44px}
@@ -393,7 +393,7 @@ $title = 'Login';
         <label>1. Scegli il percorso</label>
         <div class="org-paths" role="radiogroup" aria-label="Tipo di organizzazione">
           <?php foreach ($orgTypes as $type => $meta): ?>
-          <label class="org-path" style="--path-color:<?= e($meta['primary']) ?>">
+          <label class="org-path" style="--path-color:<?= e($meta['primary']) ?>;--path-accent:<?= e($meta['secondary']) ?>">
             <input type="radio" name="tipo_organizzazione" value="<?= e($type) ?>" <?= $selectedType === $type ? 'checked' : '' ?> onchange="onTypeChange(this.value)">
             <?= e($meta['label']) ?><small><?= $meta['pma'] ? 'Con modulo PMA' : 'Senza modulo PMA' ?></small>
           </label>
@@ -440,8 +440,8 @@ $title = 'Login';
     </form>
     <?php endif; ?>
     <nav class="return-links" aria-label="Collegamenti al sito GEEM">
-      <a href="../">Torna al sito</a>
-      <a href="../accesso.html">Pagina accesso</a>
+      <a href="https://example.org/">Torna al sito</a>
+      <a href="https://example.org/accesso.html">Pagina accesso</a>
     </nav>
   </div>
 

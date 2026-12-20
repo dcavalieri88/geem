@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS richieste_attivazione (
   volontari INT NULL,
   mezzi INT NULL,
   radio INT NULL,
+  admin_username VARCHAR(64) NULL,
+  admin_password_hash VARCHAR(255) NULL,
   dichiarazione_autorizzazione TINYINT(1) NOT NULL DEFAULT 0,
   accettazione_termini TINYINT(1) NOT NULL DEFAULT 0,
   termini_versione VARCHAR(20) NOT NULL,
