@@ -172,7 +172,7 @@ function geem_audit_post_request(): void {
     }
     $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
     // Login, magazzino, utenti e rendicontazione hanno audit esplicito dettagliato.
-    if ($script === 'login.php' || $script === 'admin_users.php' || $script === 'rendicontazione.php'
+    if ($script === 'login.php' || $script === 'admin_users.php' || $script === 'admin_richieste.php' || $script === 'richiesta_attivazione.php' || $script === 'rendicontazione.php'
         || strpos($script, 'magazzino') === 0
         || $script === 'invia_stato.php' || $script === 'accetta_allerta.php') {
         return;

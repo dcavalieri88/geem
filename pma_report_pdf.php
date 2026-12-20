@@ -4,6 +4,7 @@
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+User::requirePmaAccess();
 require_once __DIR__ . '/classes/Tenant.php';
 User::audit('pma_report_pdf_esportato', 'pma', $_GET['id'] ?? ($_GET['event_id'] ?? null));
 require_once __DIR__ . '/classes/GeemPdf.php';
@@ -142,7 +143,7 @@ if ($type === 'paziente' && $id > 0) {
             <b>Vettore:</b> '.h($paziente['vettore_evacuazione'] ?? '-').'<br>
             <b>Codice Colore Missione:</b> '.h($paziente['codice_colore_missione'] ?? '-').'<br>
             <b>Codice Assegnazione:</b> '.h($paziente['codice_assegnazione'] ?? '-').'<br>
-            <b>Scheda missione:</b> '.h($paziente['codice_scheda_missione'] ?? '-').'<br>
+            <b>Scheda AREU:</b> '.h($paziente['codice_scheda_areu'] ?? '-').'<br>
             <b>Note:</b> '.h($paziente['note_chiusura'] ?? '-') .'
             </td></tr>
         </table>';

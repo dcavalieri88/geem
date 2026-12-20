@@ -32,8 +32,8 @@ if (!User::isGeneralAdmin() && $activeTenantId !== null && isset($event['comitat
 $_SESSION['active_event_name'] = $event['nome'];
 
 $tipoEvento = strtoupper($event['tipo_evento'] ?? '');
-$richiedeSanitario = strpos($tipoEvento, 'EMERGENZA') !== false || strpos($tipoEvento, 'ESERCITAZIONE') !== false;
-$pmaAttivo = !empty($event['is_pma_active']) || $richiedeSanitario;
+$richiedeSanitario = strpos($tipoEvento, 'EMERGENZA') !== false || strpos($tipoEvento, 'CRI') !== false || strpos($tipoEvento, 'ESERCITAZIONE') !== false;
+$pmaAttivo = Tenant::pmaAllowedForCurrent() && (!empty($event['is_pma_active']) || $richiedeSanitario);
 
 $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['is_censimento_active']);
 ?>
@@ -46,8 +46,8 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
         :root {
-            --geem-red: #E30613;
-            --geem-dark: #b2040f;
+            --cri-red: #E30613;
+            --cri-dark: #b2040f;
             --bg-base: #f5f5f7;
             --card-bg: #ffffff;
             --text-main: #1d1d1f;
@@ -70,7 +70,7 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
             padding: 30px; 
             border-radius: 16px; 
             box-shadow: 0 4px 20px rgba(0,0,0,0.03); 
-            border-left: 6px solid var(--geem-red); 
+            border-left: 6px solid var(--cri-red); 
             margin-bottom: 30px; 
             display: flex;
             justify-content: space-between;
@@ -80,7 +80,7 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
         }
 
         .header-title-area h1 { 
-            color: var(--geem-red); 
+            color: var(--cri-red); 
             font-size: 1.75rem; 
             font-weight: 700;
             letter-spacing: -0.5px;
@@ -128,12 +128,12 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
         .command-card:hover { 
             transform: translateY(-3px); 
             box-shadow: 0 8px 25px rgba(0,0,0,0.06); 
-            border-color: var(--geem-red);
-            border-left-color: var(--geem-red);
+            border-color: var(--cri-red);
+            border-left-color: var(--cri-red);
         }
 
         .command-card.pma-card { border-left-color: #166534; }
-        .command-card.vol-card { border-left-color: var(--geem-red); }
+        .command-card.vol-card { border-left-color: var(--cri-red); }
         .command-card.brogliaccio-card { border-left-color: #d97706; }
         .command-card.censimento-card { border-left-color: #0284c7; }
         .command-card.tracking-card { border-left-color: #7c3aed; }
@@ -151,7 +151,7 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
             color: var(--text-main);
         }
         .command-card.pma-card h3 { color: #166534; }
-        .command-card.vol-card h3 { color: var(--geem-red); }
+        .command-card.vol-card h3 { color: var(--cri-red); }
         .command-card.brogliaccio-card h3 { color: #b45309; }
         .command-card.censimento-card h3 { color: #0369a1; }
         .command-card.tracking-card h3 { color: #6d28d9; }

@@ -193,3 +193,7 @@ fuori document root (oppure `GEEM_SYNC_TOKEN_FILE`), URL del peer in
 `GEEM_SYNC_PEER_URL` o `sync-peer.txt`, tenant in `sync-tenant.txt` o
 `GEEM_SYNC_TENANT_NAME`. Il cron notturno chiama
 `sync_import.php?mode=both-apply&trigger=cron` con header `X-Sync-Token`.
+
+## Multi-organizzazione
+
+GEEM Hub supporta profili tenant separati per Croce Rossa, Protezione Civile, ANPAS e Misericordie nello stesso database. Il modulo PMA è attivo per Croce Rossa, ANPAS e Misericordie e bloccato lato server per Protezione Civile. Le richieste pubbliche di attivazione richiedono approvazione manuale del super admin; nessuna email automatica viene inviata. Configura l'indirizzo di supporto della tua installazione prima dell'uso pubblico.

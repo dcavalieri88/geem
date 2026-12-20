@@ -8,6 +8,8 @@ require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/Totp.php';
 require_once __DIR__ . '/classes/PasswordPolicy.php';
 require_once __DIR__ . '/classes/PasswordReset.php';
+require_once __DIR__ . '/classes/OrganizationType.php';
+OrganizationType::ensureSchema();
 PasswordReset::ensureSchema();
 
 $err = '';
@@ -32,6 +34,9 @@ if (isset($_GET['logout'])) {
 }
 
 $comitati = Tenant::getAll();
+$orgTypes = OrganizationType::all();
+$selectedType = OrganizationType::normalize($_POST['tipo_organizzazione'] ?? $_GET['tipo'] ?? $_COOKIE['geem_last_tipo'] ?? OrganizationType::CROCE_ROSSA);
+if (($_GET['comitato'] ?? '') === 'admin_generale' || ($_POST['comitato_id'] ?? '') === 'admin_generale') $selectedType = OrganizationType::CROCE_ROSSA;
 
 // Determine selected comitato
 $selectedComitato = $_POST['comitato_id'] ?? $_GET['comitato'] ?? $_COOKIE['geem_last_comitato'] ?? '';
@@ -50,12 +55,13 @@ if ($selectedComitato !== '' && isset($comitatiLogos[(string)$selectedComitato])
     $currentLogo = $comitatiLogos[(string)$selectedComitato];
 }
 
+foreach ($comitati as $c) { if ((string)$selectedComitato === (string)$c['id']) $selectedType = OrganizationType::normalize($c['tipo_organizzazione'] ?? null); }
 $totpPending = !empty($_SESSION['totp_pending']) && is_array($_SESSION['totp_pending']);
 if ($totpPending && (int)($_SESSION['totp_pending']['expires'] ?? 0) < time()) { unset($_SESSION['totp_pending']); $totpPending=false; $err='Verifica scaduta. Accedi di nuovo.'; }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_verify') {
     if (!$totpPending) $err='Verifica scaduta. Accedi di nuovo.';
     else {
-        $pending=$_SESSION['totp_pending']; $selectedComitato=(string)$pending['selected_comitato'];
+        $pending=$_SESSION['totp_pending']; $selectedComitato=(string)$pending['selected_comitato']; $selectedType=OrganizationType::normalize($pending['tipo_organizzazione'] ?? $selectedType);
         $pendingUser=User::getById((int)$pending['user_id']);
         $contextOk=$pendingUser && !empty($pendingUser['active']) && (($selectedComitato==='admin_generale' && $pendingUser['comitato_id']===null) || ($selectedComitato!=='admin_generale' && (int)$pendingUser['comitato_id']===(int)$selectedComitato));
         if (!$contextOk) { unset($_SESSION['totp_pending']); $totpPending=false; $err='Credenziali non valide per il contesto selezionato.'; }
@@ -67,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_
             else { $_SESSION['auth_context']='comitato'; $_SESSION['is_general_admin']=false; Tenant::setCurrent((int)$selectedComitato); }
             $_SESSION['login_time']=time(); $_SESSION['last_activity']=time(); unset($_SESSION['csrf_token']);
             User::recordLoginAttempt($pending['username'], true); User::audit('login_success_totp','user',$pendingUser['id']);
-            setcookie('geem_last_comitato',$selectedComitato,time()+3600*24*30,'/');
+            setcookie('geem_last_comitato',$selectedComitato,time()+3600*24*30,'/'); setcookie('geem_last_tipo',$selectedType,time()+3600*24*30,'/');
             $_SESSION['must_change_password']=PasswordPolicy::mustChange((int)$pendingUser['id']); header('Location: '.($_SESSION['must_change_password']?'cambia_password.php':'dashboard.php')); exit;
         } else {
             $_SESSION['totp_pending']['attempts']=(int)($pending['attempts'] ?? 0)+1;
@@ -78,10 +84,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_
     }
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $selectedComitato = trim($_POST['comitato_id'] ?? '');
+    $selectedType = OrganizationType::normalize($_POST['tipo_organizzazione'] ?? $selectedType);
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
 
-    $validComitatoIds = array_map(static fn($c) => (string)(int)$c['id'], $comitati);
+    $validComitatoIds = array_map(static fn($c) => (string)(int)$c['id'], array_filter($comitati, static fn($c) => OrganizationType::normalize($c['tipo_organizzazione'] ?? null) === $selectedType));
     $isGeneralContext = ($selectedComitato === 'admin_generale');
     $isCommitteeContext = in_array($selectedComitato, $validComitatoIds, true);
     if (!$isGeneralContext && !$isCommitteeContext) {
@@ -98,12 +105,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_
         $user = null;
     } else {
         $comitatoIdParam = ($selectedComitato === 'admin_generale') ? null : (int)$selectedComitato;
-        $user = User::authenticate($username, $password, $comitatoIdParam);
+        $user = User::authenticate($username, $password, $comitatoIdParam, $comitatoIdParam === null ? null : $selectedType);
         User::recordLoginAttempt($username, (bool)$user);
         if ($user && Totp::isEnabled((int)$user['id'])) {
             session_regenerate_id(true);
             unset($_SESSION['user_id'],$_SESSION['role'],$_SESSION['role_id'],$_SESSION['nome'],$_SESSION['cognome'],$_SESSION['account_comitato_id'],$_SESSION['auth_context'],$_SESSION['is_general_admin'],$_SESSION['comitato_id'],$_SESSION['comitato_nome'],$_SESSION['comitato_logo']);
-            $_SESSION['totp_pending']=['user_id'=>(int)$user['id'],'username'=>$username,'selected_comitato'=>$selectedComitato,'expires'=>time()+300,'attempts'=>0];
+            $_SESSION['totp_pending']=['user_id'=>(int)$user['id'],'username'=>$username,'selected_comitato'=>$selectedComitato,'tipo_organizzazione'=>$selectedType,'expires'=>time()+300,'attempts'=>0];
             $totpPending=true; User::audit('login_totp_challenge','user',$user['id']);
         } elseif ($user) {
             session_regenerate_id(true);
@@ -129,7 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_
             User::audit('login_success', 'user', $user['id']);
 
             // Save choice in cookie for 30 days
-            setcookie('geem_last_comitato', $selectedComitato, time() + 3600 * 24 * 30, '/');
+            setcookie('geem_last_comitato', $selectedComitato, time() + 3600 * 24 * 30, '/'); setcookie('geem_last_tipo', $selectedType, time() + 3600 * 24 * 30, '/');
 
             $_SESSION['must_change_password']=PasswordPolicy::mustChange((int)$user['id']); header('Location: '.($_SESSION['must_change_password']?'cambia_password.php':'dashboard.php'));
             exit;
@@ -149,7 +156,7 @@ $title = 'Login';
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= e($title) ?> • GEEM Hub</title>
-  <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261218loginmobile1">
+  <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261220multiorg1">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -325,20 +332,34 @@ $title = 'Login';
     .return-links a:hover, .return-links a:focus-visible { border-color:#E30613; background:#fff5f5; outline:none; }
     @media (max-width: 380px) { .return-links { grid-template-columns:1fr; } }
 
+    
+    body{transition:background .25s ease}
+    body.org-protezione-civile{background:linear-gradient(135deg,#0057a8 0%,#003d75 72%,#ffcc00 145%)}
+    body.org-anpas{background:linear-gradient(135deg,#007a3d 0%,#005c2e 100%)}
+    body.org-misericordie{background:linear-gradient(135deg,#6d28d9 0%,#4c1d95 100%)}
+    .org-paths{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:4px 0 16px;text-align:left}
+    .org-path{position:relative;display:block;border:2px solid #d2d2d7;border-radius:12px;padding:11px 10px;cursor:pointer;background:#fff;font-weight:750;line-height:1.25}
+    .org-path small{display:block;margin-top:3px;color:#64748b;font-weight:600}
+    .org-path input{position:absolute;opacity:0;pointer-events:none}
+    .org-path:has(input:checked){border-color:var(--path-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--path-color) 18%,transparent)}
+    .org-path:focus-within{outline:3px solid rgba(0,87,168,.25);outline-offset:2px}
+    .request-link{display:block;margin-top:12px;color:#334155;font-size:.92rem}
+    .admin-link{margin-top:10px;background:none;border:0;color:#475569;text-decoration:underline;cursor:pointer;font:inherit;font-size:.9rem;min-height:44px}
+    @media(max-width:430px){.org-paths{grid-template-columns:1fr 1fr}.org-path{padding:10px 8px;font-size:.92rem}}
     /* Accessibilità */
     .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
   </style>
 </head>
-<body>
+<body class="<?= e(OrganizationType::cssClass($selectedType)) ?>">
 
   <div class="login-card" role="dialog" aria-label="Accesso GEEM Hub">
     <div class="logo-container">
-      <img id="loginLogo" src="<?= e($currentLogo) ?>" alt="Logo Comitato" class="logo">
+      <img id="loginLogo" src="<?= e($currentLogo) ?>" alt="Logo organizzazione" class="logo">
     </div>
 
     <h1>GEEM Hub</h1>
     <div class="subtitle" id="comitatoSubtitle">
-      <?= ($selectedComitato === 'admin_generale') ? 'Accesso Amministrazione Generale' : 'Piattaforma Operativa Locale' ?>
+      <?= ($selectedComitato === 'admin_generale') ? 'Accesso Amministrazione Generale' : 'Piattaforma Operativa Locale • ' . e(OrganizationType::label($selectedType)) ?>
     </div>
 
     <div aria-live="polite">
@@ -357,37 +378,42 @@ $title = 'Login';
       <button class="btn-cri" type="submit">Verifica e accedi</button></form>
     <?php else: ?>
     <form method="post" novalidate id="loginForm">
-      <!-- Scelta Comitato Obbligatoria prima di accedere -->
       <div class="form-group">
-        <label for="comitato_search">1. Scegli il tuo Comitato</label>
-        <input id="comitato_search" type="search" class="form-control" placeholder="Scrivi una parte del nome" autocomplete="off" data-comitato-target="comitato_id" aria-label="Cerca Comitato scrivendo anche solo una parte del nome">
+        <label>1. Scegli il percorso</label>
+        <div class="org-paths" role="radiogroup" aria-label="Tipo di organizzazione">
+          <?php foreach ($orgTypes as $type => $meta): ?>
+          <label class="org-path" style="--path-color:<?= e($meta['primary']) ?>">
+            <input type="radio" name="tipo_organizzazione" value="<?= e($type) ?>" <?= $selectedType === $type ? 'checked' : '' ?> onchange="onTypeChange(this.value)">
+            <?= e($meta['label']) ?><small><?= $meta['pma'] ? 'Con modulo PMA' : 'Senza modulo PMA' ?></small>
+          </label>
+          <?php endforeach; ?>
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="comitato_search">2. Scegli la tua organizzazione</label>
+        <input id="comitato_search" type="search" class="form-control" placeholder="Scrivi una parte del nome" autocomplete="off" data-comitato-target="comitato_id" aria-label="Cerca organizzazione scrivendo anche solo una parte del nome">
         <select id="comitato_id" name="comitato_id" class="form-control comitato-select" required onchange="onComitatoChange(this.value)">
-          <option value="">-- Seleziona il Comitato da utilizzare --</option>
-          <optgroup label="Amministrazione Centrale">
-            <option value="admin_generale" <?= ($selectedComitato === 'admin_generale') ? 'selected' : '' ?>>
-              Amministrazione Generale (Super Admin)
+          <option value="">-- Seleziona l'organizzazione --</option>
+          <option value="admin_generale" data-type="ADMIN" <?= ($selectedComitato === 'admin_generale') ? 'selected' : '' ?> hidden disabled>Amministrazione Generale (Super Admin)</option>
+          <?php foreach ($comitati as $c): $ctype=OrganizationType::normalize($c['tipo_organizzazione'] ?? null); ?>
+            <option value="<?= (int)$c['id'] ?>" data-type="<?= e($ctype) ?>" <?= ((string)$selectedComitato === (string)$c['id']) ? 'selected' : '' ?> <?= $ctype !== $selectedType ? 'hidden disabled' : '' ?>>
+              <?= e($c['nome']) ?>
             </option>
-          </optgroup>
-          <optgroup label="Comitati Territoriali (<?= count($comitati) ?>)">
-            <?php foreach ($comitati as $c): ?>
-              <option value="<?= (int)$c['id'] ?>" <?= ((string)$selectedComitato === (string)$c['id']) ? 'selected' : '' ?>>
-                <?= e($c['nome']) ?>
-              </option>
-            <?php endforeach; ?>
-          </optgroup>
+          <?php endforeach; ?>
         </select>
+        <button type="button" class="admin-link" id="superAdminToggle">Accesso Amministrazione Generale</button>
       </div>
 
 <?= geem_csrf_field() ?>
       <div class="form-group">
-        <label for="username">2. Email o Username</label>
+        <label for="username">3. Email o Username</label>
         <input id="username" name="username" type="text" class="form-control" required
                placeholder="admin o username"
                autocomplete="username">
       </div>
 
       <div class="form-group">
-        <label for="password">3. Password</label>
+        <label for="password">4. Password</label>
         <input id="password" name="password" type="password" class="form-control" required
                placeholder="••••••••"
                autocomplete="current-password">
@@ -399,7 +425,7 @@ $title = 'Login';
       <div class="tenant-badge" id="tenantBadge">
         Accesso sicuro multi-tenant isolato
       </div>
-      <p class="password-help">Password dimenticata? Contatta un amministratore del tuo Comitato per ricevere un link di reset.</p>
+      <a class="request-link" id="requestActivationLink" href="richiesta_attivazione.php?tipo=<?= e($selectedType) ?>">La tua organizzazione non è presente? Richiedi attivazione</a><p class="password-help">Password dimenticata? Contatta un amministratore della tua organizzazione per ricevere un link di reset.</p>
     </form>
     <?php endif; ?>
     <nav class="return-links" aria-label="Collegamenti al sito GEEM">
@@ -410,6 +436,32 @@ $title = 'Login';
 
   <script>
     const logosMap = <?= json_encode($comitatiLogos) ?>;
+    const orgLabels = <?= json_encode(array_map(static fn($m)=>$m['label'],$orgTypes)) ?>;
+    let superAdminMode = <?= $selectedComitato === 'admin_generale' ? 'true' : 'false' ?>;
+    function onTypeChange(type){
+      superAdminMode=false;
+      document.body.className='org-'+type.toLowerCase().replaceAll('_','-');
+      const select=document.getElementById('comitato_id');
+      [...select.options].forEach(o=>{ const show=o.value===''||o.dataset.type===type; o.hidden=!show; o.disabled=!show; });
+      if(select.selectedOptions[0]?.dataset.type!==type) select.value='';
+      select.dispatchEvent(new Event('geem:options-changed'));
+      document.getElementById('comitatoSubtitle').textContent='Piattaforma Operativa Locale • '+orgLabels[type];
+      document.getElementById('requestActivationLink').href='richiesta_attivazione.php?tipo='+encodeURIComponent(type);
+      document.getElementById('superAdminToggle').textContent='Accesso Amministrazione Generale';
+      onComitatoChange(select.value);
+    }
+    document.getElementById('superAdminToggle')?.addEventListener('click',function(){
+      const select=document.getElementById('comitato_id');
+      if(!superAdminMode){
+        superAdminMode=true;
+        [...select.options].forEach(o=>{const show=o.value==='admin_generale';o.hidden=!show;o.disabled=!show;});
+        select.value='admin_generale'; select.dispatchEvent(new Event('geem:options-changed'));
+        document.getElementById('comitato_search').value='Amministrazione Generale (Super Admin)';
+        this.textContent='Torna ai percorsi organizzazione'; onComitatoChange('admin_generale');
+      } else {
+        const type=document.querySelector('input[name=tipo_organizzazione]:checked')?.value||'CROCE_ROSSA'; onTypeChange(type);
+      }
+    });
 
     function onComitatoChange(val) {
       const logoImg = document.getElementById('loginLogo');
@@ -426,9 +478,9 @@ $title = 'Login';
       if (val === 'admin_generale') {
         subtitle.textContent = 'Accesso Amministrazione Generale';
       } else if (val && selectedText) {
-        subtitle.textContent = 'Comitato di ' + selectedText;
+        subtitle.textContent = selectedText + ' • ' + orgLabels[document.querySelector('input[name=tipo_organizzazione]:checked')?.value||'CROCE_ROSSA'];
       } else {
-        subtitle.textContent = 'Piattaforma Operativa Locale';
+        subtitle.textContent = 'Piattaforma Operativa Locale • ' + orgLabels[document.querySelector('input[name=tipo_organizzazione]:checked')?.value||'CROCE_ROSSA'];
       }
     }
 
@@ -446,6 +498,6 @@ document.getElementById('togglePassword')?.addEventListener('click', function ()
   input.focus();
 });
 </script>
-<script src="assets/comitato-autocomplete.js?v=20261218loginmobile1" defer></script>
+<script src="assets/comitato-autocomplete.js?v=20261220multiorg1" defer></script>
 </body>
 </html>

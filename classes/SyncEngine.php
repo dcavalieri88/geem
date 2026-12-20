@@ -1,11 +1,12 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-only
-// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant configurato).
+// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant Pieve Emanuele).
 // Identita' stabile per UUID, hash canonico, rilevamento conflitti, tombstone.
 // Utenti/password/2FA NON vengono sincronizzati: i riferimenti utente viaggiano
 // come username e vengono rimappati localmente.
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/OrganizationType.php';
 
 class SyncEngine
 {
@@ -101,6 +102,7 @@ class SyncEngine
         ];
     }
 
+    public function activeTables(): array { $t=self::tables(); if(!$this->pmaAllowed){ foreach(array_keys($t) as $k){ if(strpos($k,'pma_')===0) unset($t[$k]); } } return $t; }
     private PDO $pdo;
     private string $app;          // 'geem' oppure 'geemt'
     private ?int $tenantId;       // solo Hub
@@ -111,6 +113,7 @@ class SyncEngine
     private array $userById = [];
     private array $userByName = [];
     private array $uuidMap = []; // tabella => [uuid sorgente => uuid locale]
+    private bool $pmaAllowed = true;
 
     public function __construct(string $app, ?int $tenantId, string $privateDir)
     {
@@ -118,6 +121,7 @@ class SyncEngine
         $this->app = $app;
         $this->tenantId = $tenantId;
         $this->privateDir = rtrim($privateDir, '/');
+        if ($app === 'geemt' && $tenantId !== null) { try { OrganizationType::ensureSchema(); $st=$this->pdo->prepare('SELECT tipo_organizzazione FROM comitati WHERE id=?'); $st->execute([$tenantId]); $this->pmaAllowed=OrganizationType::pmaAllowed((string)($st->fetchColumn() ?: OrganizationType::CROCE_ROSSA)); } catch (Throwable $e) { $this->pmaAllowed=false; } }
         $this->loadColumns();
         $this->loadUsers();
     }
@@ -178,7 +182,7 @@ class SyncEngine
 
     public function localRows(string $table): array
     {
-        $cfg = self::tables()[$table];
+        $cfg = $this->activeTables()[$table];
         [$join, $where, $params] = $this->scopeSql($table, $cfg);
         $sql = "SELECT t.* FROM `$table` t $join WHERE $where";
         $st = $this->pdo->prepare($sql);
@@ -188,7 +192,7 @@ class SyncEngine
 
     public function uuidOf(string $table, array $row): string
     {
-        $pk = self::tables()[$table]['pk'] ?? 'id';
+        $pk = $this->activeTables()[$table]['pk'] ?? 'id';
         $id = $row[$pk];
         if (isset($this->uuidCache[$table][$id])) return $this->uuidCache[$table][$id];
         $uuid = !empty($row['sync_uuid'])
@@ -203,7 +207,7 @@ class SyncEngine
     {
         if ($id === null || $id === '' || (int)$id === 0) return null;
         if (isset($this->uuidCache[$table][$id])) return $this->uuidCache[$table][$id];
-        $pk = self::tables()[$table]['pk'] ?? 'id';
+        $pk = $this->activeTables()[$table]['pk'] ?? 'id';
         $cols = $this->hasSyncUuid($table) ? 'sync_uuid' : "`$pk`";
         $st = $this->pdo->prepare("SELECT $cols FROM `$table` WHERE `$pk` = ?");
         $st->execute([$id]);
@@ -224,7 +228,7 @@ class SyncEngine
     {
         if ($uuid === null || $uuid === '') return null;
         if (isset($this->idCache[$table][$uuid])) return $this->idCache[$table][$uuid];
-        $pk = self::tables()[$table]['pk'] ?? 'id';
+        $pk = $this->activeTables()[$table]['pk'] ?? 'id';
         if ($this->hasSyncUuid($table)) {
             $st = $this->pdo->prepare("SELECT `$pk` FROM `$table` WHERE sync_uuid = ?");
             $st->execute([$uuid]);
@@ -247,7 +251,7 @@ class SyncEngine
     // senza id locali, comitato_id, timestamp di creazione/aggiornamento e segreti.
     public function canonical(string $table, array $row, bool $forHash = false): array
     {
-        $cfg = self::tables()[$table];
+        $cfg = $this->activeTables()[$table];
         $exclude = array_merge(
             ['id', 'comitato_id', 'sync_uuid', 'created_at', 'updated_at'],
             $cfg['exclude'] ?? []
@@ -298,7 +302,7 @@ class SyncEngine
     public function exportSnapshot(): array
     {
         $tables = [];
-        foreach (self::tables() as $table => $cfg) {
+        foreach ($this->activeTables() as $table => $cfg) {
             if (!isset($this->columns[$table])) continue;
             $rows = [];
             foreach ($this->localRows($table) as $row) {
@@ -344,7 +348,7 @@ class SyncEngine
     // ---------- SCHEMA SYNC ----------
     public function ensureSchema(): void
     {
-        foreach (self::tables() as $table => $cfg) {
+        foreach ($this->activeTables() as $table => $cfg) {
             if (isset($this->columns[$table]) && !$this->hasSyncUuid($table)) {
                 $this->pdo->exec("ALTER TABLE `$table` ADD COLUMN sync_uuid CHAR(36) NULL, ADD UNIQUE INDEX idx_sync_uuid (sync_uuid)");
                 $this->columns[$table]['sync_uuid'] = ['type' => 'char', 'nullable' => true];
@@ -447,7 +451,7 @@ class SyncEngine
     // Traduce i campi canonici in valori locali. Ritorna [valori, errori[]].
     private function denormalize(string $table, array $fields, array &$stats): array
     {
-        $cfg = self::tables()[$table];
+        $cfg = $this->activeTables()[$table];
         $refs = $cfg['refs'] ?? [];
         foreach ($cfg['vol_refs'] ?? [] as $c) $refs[$c] = 'volunteers';
         $values = [];
@@ -491,7 +495,7 @@ class SyncEngine
 
     private function insertRow(string $table, array $values, string $uuid)
     {
-        $cfg = self::tables()[$table];
+        $cfg = $this->activeTables()[$table];
         if ($this->app === 'geemt' && !empty($cfg['tenant']) && isset($this->columns[$table]['comitato_id'])) {
             $values['comitato_id'] = $this->tenantId;
         }
@@ -515,7 +519,7 @@ class SyncEngine
 
     private function updateRow(string $table, $id, array $values, string $uuid): void
     {
-        $cfg = self::tables()[$table];
+        $cfg = $this->activeTables()[$table];
         $pk = $cfg['pk'] ?? 'id';
         unset($values[$pk]);
         if ($this->hasSyncUuid($table)) $values['sync_uuid'] = $uuid;
@@ -559,7 +563,7 @@ class SyncEngine
         if (!is_dir($dir)) mkdir($dir, 0700, true);
         $path = $dir . '/backup-' . date('Ymd-His') . '-' . preg_replace('/[^a-z0-9-]/i', '', $direction) . '.json';
         $dump = ['app' => $this->app, 'tenant' => $this->tenantId, 'created_at' => date('c'), 'tables' => []];
-        foreach (self::tables() as $table => $cfg) {
+        foreach ($this->activeTables() as $table => $cfg) {
             if (isset($this->columns[$table])) $dump['tables'][$table] = $this->localRows($table);
         }
         foreach (['sync_state', 'sync_conflicts'] as $t) {
@@ -605,14 +609,14 @@ class SyncEngine
                     // si simula con stato vuoto senza creare nulla.
                     $details[] = 'Schema sync non ancora creato: simulazione con stato vuoto';
                 }
-                foreach (self::tables() as $table => $cfg) {
+                foreach ($this->activeTables() as $table => $cfg) {
                     if (!isset($this->columns[$table])) continue;
                     $incoming = $snapshot['tables'][$table] ?? [];
                     $this->importTable($table, $cfg, $incoming, $dry, $stats, $details);
                 }
                 // Tombstone in ordine inverso (figli prima dei genitori).
                 $tombs = $snapshot['tombstones'] ?? [];
-                $order = array_flip(array_keys(self::tables()));
+                $order = array_flip(array_keys($this->activeTables()));
                 usort($tombs, fn($a, $b) => ($order[$b['table']] ?? 0) <=> ($order[$a['table']] ?? 0));
                 foreach ($tombs as $t) {
                     $this->applyTombstone($t['table'], $t['uuid'], $dry, $stats, $details);
@@ -655,7 +659,7 @@ class SyncEngine
     // di questo run), per confrontare la forma canonica in arrivo con quella locale.
     private function translateFields(string $table, array $fields): array
     {
-        $cfg = self::tables()[$table];
+        $cfg = $this->activeTables()[$table];
         $refs = $cfg['refs'] ?? [];
         foreach ($cfg['vol_refs'] ?? [] as $c) $refs[$c] = 'volunteers';
         foreach ($refs as $col => $target) {
@@ -669,7 +673,7 @@ class SyncEngine
 
     private function compareHash(string $table, array $fields): string
     {
-        $cfg = self::tables()[$table];
+        $cfg = $this->activeTables()[$table];
         foreach ($cfg['user_refs'] ?? [] as $c) unset($fields[$c]);
         ksort($fields);
         return self::hashOf($fields);
@@ -817,7 +821,7 @@ class SyncEngine
 
     private function fetchRow(string $table, $id): array
     {
-        $pk = self::tables()[$table]['pk'] ?? 'id';
+        $pk = $this->activeTables()[$table]['pk'] ?? 'id';
         $st = $this->pdo->prepare("SELECT * FROM `$table` WHERE `$pk` = ?");
         $st->execute([$id]);
         return $st->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -868,8 +872,8 @@ class SyncEngine
 
     private function applyTombstone(string $table, string $uuid, bool $dry, array &$stats, array &$details): void
     {
-        if (!isset(self::tables()[$table]) || !isset($this->columns[$table])) return;
-        $cfg = self::tables()[$table];
+        if (!isset($this->activeTables()[$table]) || !isset($this->columns[$table])) return;
+        $cfg = $this->activeTables()[$table];
         $pk = $cfg['pk'] ?? 'id';
         $id = $this->idForUuid($table, $uuid);
         $state = $this->state($table, $uuid);
@@ -950,14 +954,14 @@ class SyncEngine
                 if (!empty($incoming['tombstone'])) {
                     $id = $this->idForUuid($table, $uuid);
                     if ($id !== null) {
-                        $pk = self::tables()[$table]['pk'] ?? 'id';
+                        $pk = $this->activeTables()[$table]['pk'] ?? 'id';
                         $this->pdo->prepare("DELETE FROM `$table` WHERE `$pk` = ?")->execute([$id]);
                     }
                     $this->saveState($table, $uuid, null, $c['incoming_hash'], null, 1);
                 } else {
                     [$values, $errors] = $this->denormalize($table, $incoming['fields'], $stats);
                     if ($errors) throw new RuntimeException(implode('; ', $errors));
-                    $cfg = self::tables()[$table];
+                    $cfg = $this->activeTables()[$table];
                     if (!empty($cfg['attachment'])) {
                         $name = $this->writeAttachment($incoming, $values, false);
                         if ($name !== null) $values['nome_archivio'] = $name;

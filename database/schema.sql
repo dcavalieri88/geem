@@ -13,7 +13,55 @@ CREATE TABLE IF NOT EXISTS comitati (
   nome VARCHAR(255) NOT NULL,
   logo_path VARCHAR(255) NULL,
   attivo TINYINT(1) NOT NULL DEFAULT 1,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  tipo_organizzazione VARCHAR(32) NOT NULL DEFAULT 'CROCE_ROSSA',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_comitati_tipo_attivo (tipo_organizzazione, attivo, nome)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS richieste_attivazione (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  tipo_organizzazione VARCHAR(32) NOT NULL,
+  denominazione VARCHAR(255) NOT NULL,
+  codice_fiscale VARCHAR(32) NULL,
+  partita_iva VARCHAR(32) NULL,
+  indirizzo VARCHAR(255) NOT NULL,
+  cap VARCHAR(10) NULL,
+  comune VARCHAR(120) NOT NULL,
+  provincia VARCHAR(10) NOT NULL,
+  regione VARCHAR(80) NOT NULL,
+  elenco_ufficiale VARCHAR(255) NOT NULL,
+  riferimento_elenco VARCHAR(255) NOT NULL,
+  presidente VARCHAR(190) NOT NULL,
+  referente VARCHAR(190) NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  telefono VARCHAR(60) NOT NULL,
+  sito_web VARCHAR(255) NULL,
+  volontari INT NULL,
+  mezzi INT NULL,
+  radio INT NULL,
+  dichiarazione_autorizzazione TINYINT(1) NOT NULL DEFAULT 0,
+  accettazione_termini TINYINT(1) NOT NULL DEFAULT 0,
+  termini_versione VARCHAR(20) NOT NULL,
+  stato VARCHAR(20) NOT NULL DEFAULT 'nuova',
+  note_admin TEXT NULL,
+  tenant_id INT NULL,
+  admin_user_id INT NULL,
+  reviewed_by INT NULL,
+  reviewed_at DATETIME NULL,
+  ip_hash CHAR(64) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_richieste_stato (stato, created_at),
+  INDEX idx_richieste_tipo (tipo_organizzazione, stato)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS richieste_attivazione_attempts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  ip_hash CHAR(64) NOT NULL,
+  email_hash CHAR(64) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_richieste_attempt_ip (ip_hash, created_at),
+  INDEX idx_richieste_attempt_email (email_hash, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS roles (

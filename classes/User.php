@@ -4,6 +4,7 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/Tenant.php';
 require_once __DIR__ . '/Archive.php';
+require_once __DIR__ . '/OrganizationType.php';
 
 // GEEM opera in Italia: allinea PHP e le funzioni temporali MySQL (NOW(), CURDATE()).
 // L'offset numerico evita di dipendere dalle tabelle dei fusi orari di MySQL.
@@ -23,7 +24,8 @@ class User {
     /**
      * Authenticate user against username/email and optional selected comitato.
      */
-    public static function authenticate(string $username, string $password, ?int $comitatoId = null): ?array {
+    public static function authenticate(string $username, string $password, ?int $comitatoId = null, ?string $organizationType = null): ?array {
+        OrganizationType::ensureSchema();
         $pdo = DB::pdo();
         $username = trim($username);
         if ($username === '' || $password === '') return null;
@@ -41,8 +43,10 @@ class User {
                 WHERE (u.username = ? OR u.email = ?)
                   AND u.comitato_id = ?
                   AND u.active = 1
+                  AND (? IS NULL OR c.tipo_organizzazione = ?)
             ");
-            $stmt->execute([$username, $username, $comitatoId]);
+            $typeParam = ($organizationType !== null && OrganizationType::isValid($organizationType)) ? OrganizationType::normalize($organizationType) : null;
+            $stmt->execute([$username, $username, $comitatoId, $typeParam, $typeParam]);
         } else {
             // Contesto Amministrazione Generale: esclusivamente super admin
             // attivi senza Comitato assegnato.
@@ -94,7 +98,7 @@ class User {
         if (self::$sessionUser !== null) return self::$sessionUser;
         if (empty($_SESSION['user_id'])) return null;
         try {
-            $stmt = DB::pdo()->prepare("SELECT u.id, u.role_id, u.active, u.comitato_id, r.name AS role_name FROM users u JOIN roles r ON u.role_id = r.id WHERE u.id = ? LIMIT 1");
+            $stmt = DB::pdo()->prepare("SELECT u.id, u.role_id, u.active, u.comitato_id, r.name AS role_name, c.attivo AS tenant_attivo, c.tipo_organizzazione FROM users u JOIN roles r ON u.role_id = r.id LEFT JOIN comitati c ON c.id=u.comitato_id WHERE u.id = ? LIMIT 1");
             $stmt->execute([(int)$_SESSION['user_id']]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             self::$sessionUser = $row ?: ['id' => 0, 'active' => 0, 'comitato_id' => null, 'role_name' => ''];
@@ -116,7 +120,7 @@ class User {
         self::$sessionEnforced = true;
         $user = self::loadSessionUser();
         $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
-        if (!$user || empty($user['active'])) {
+        if (!$user || empty($user['active']) || ($user['comitato_id'] !== null && empty($user['tenant_attivo']))) {
             $_SESSION = [];
             if ($script !== 'login.php' && $script !== 'logout.php') {
                 header('Location: login.php?timeout=1');
@@ -127,6 +131,7 @@ class User {
         $_SESSION['role'] = $user['role_name'];
         $_SESSION['role_id'] = $user['role_id'];
         $_SESSION['account_comitato_id'] = $user['comitato_id'] === null ? null : (int)$user['comitato_id'];
+        $_SESSION['tipo_organizzazione'] = OrganizationType::normalize($user['tipo_organizzazione'] ?? null);
         $isAdminRole = in_array(strtolower(trim((string)$user['role_name'])), ['administrator', 'admin', 'amministratore'], true);
         if ($user['comitato_id'] !== null) {
             $_SESSION['auth_context'] = 'comitato';
@@ -323,6 +328,18 @@ class User {
         }
     }
 
+    public static function requirePmaAccess(): void {
+        self::enforceTenantSession();
+        if (empty($_SESSION['user_id'])) { header('Location: login.php'); exit; }
+        $tenantId = Tenant::getCurrentId();
+        if ($tenantId === null && self::isGeneralAdmin()) {
+            http_response_code(403); exit('Seleziona prima un\'organizzazione con modulo PMA attivo.');
+        }
+        if (!Tenant::pmaAllowedForCurrent()) {
+            self::audit('pma_access_denied','pma',null,'tipo='.Tenant::getCurrentType());
+            http_response_code(403); exit('Modulo PMA non disponibile per il profilo Protezione Civile.');
+        }
+    }
     public static function canDelete(): bool {
         return self::isAdmin();
     }

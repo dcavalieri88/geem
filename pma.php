@@ -4,6 +4,7 @@
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+User::requirePmaAccess();
 
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
     header('Location: dashboard.php');
@@ -64,7 +65,7 @@ try {
             ospedale_destinazione VARCHAR(150) DEFAULT NULL,
             vettore_evacuazione VARCHAR(100) DEFAULT NULL,
             codice_assegnazione VARCHAR(50) DEFAULT NULL,
-            codice_scheda_missione VARCHAR(50) DEFAULT NULL,
+            codice_scheda_areu VARCHAR(50) DEFAULT NULL,
             codice_colore_missione VARCHAR(20) DEFAULT NULL,
             codice_colore_uscita VARCHAR(20) DEFAULT NULL,
             note_chiusura TEXT DEFAULT NULL,
@@ -127,7 +128,7 @@ try {
     $columnsToCheck = [
         'esito_uscita' => "VARCHAR(50) DEFAULT NULL",
         'codice_assegnazione' => "VARCHAR(50) DEFAULT NULL",
-        'codice_scheda_missione' => "VARCHAR(50) DEFAULT NULL",
+        'codice_scheda_areu' => "VARCHAR(50) DEFAULT NULL",
         'codice_colore_missione' => "VARCHAR(20) DEFAULT NULL",
         'codice_colore_uscita' => "VARCHAR(20) DEFAULT NULL",
         'note_chiusura' => "TEXT DEFAULT NULL"
@@ -438,7 +439,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $ospedale = trim($_POST['ospedale_destinazione'] ?? '');
                 $vettore = trim($_POST['vettore_evacuazione'] ?? '');
                 $codiceAssegnazione = trim($_POST['codice_assegnazione'] ?? '');
-                $codiceSchedaAreu = trim($_POST['codice_scheda_missione'] ?? '');
+                $codiceSchedaAreu = trim($_POST['codice_scheda_areu'] ?? '');
                 $codiceColoreMissione = trim($_POST['codice_colore_missione'] ?? '');
                 $coloreUscita = trim($_POST['codice_colore_uscita'] ?? '');
                 $noteChiusura = trim($_POST['note_chiusura'] ?? '');
@@ -461,7 +462,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                     }
                     if (empty($medicoStr) && !empty($medicoEsterno)) {
-                        $medicoStr = 'Dott. ' . $medicoEsterno . ' (Esterno)';
+                        $medicoStr = 'Dott. ' . $medicoEsterno . ' (Esterno / AREU)';
                     }
                     if (empty($medicoStr)) {
                         $medicoStr = 'Non specificato';
@@ -488,7 +489,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             ospedale_destinazione = ?, 
                             vettore_evacuazione = ?, 
                             codice_assegnazione = ?, 
-                            codice_scheda_missione = ?, 
+                            codice_scheda_areu = ?, 
                             codice_colore_missione = ?, 
                             codice_colore_uscita = ?, 
                             note_chiusura = ?, 
@@ -587,8 +588,8 @@ function formatStatoPaziente($stato) {
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
         :root {
-            --geem-red: #E30613;
-            --geem-dark: #b2040f;
+            --cri-red: #E30613;
+            --cri-dark: #b2040f;
             --bg-base: #f5f5f7;
             --card-bg: #ffffff;
             --text-main: #1d1d1f;
@@ -627,7 +628,7 @@ function formatStatoPaziente($stato) {
         }
 
         .page-header-box h1 { 
-            color: var(--geem-red); 
+            color: var(--cri-red); 
             font-size: 1.4rem; 
             font-weight: 700;
             letter-spacing: -0.5px;
@@ -736,7 +737,7 @@ function formatStatoPaziente($stato) {
         }
 
         .btn { 
-            background: var(--geem-red); 
+            background: var(--cri-red); 
             color: white; 
             border: 0; 
             padding: 8px 16px; 
@@ -793,7 +794,7 @@ function formatStatoPaziente($stato) {
             color: var(--text-main);
         }
         .pma-tab-btn.active {
-            background: var(--geem-red);
+            background: var(--cri-red);
             color: white;
         }
         .pma-tab-pane {
@@ -885,7 +886,7 @@ function formatStatoPaziente($stato) {
         .timeline-card { 
             background: #ffffff; 
             border: 1px solid var(--border-color); 
-            border-left: 4px solid var(--geem-red); 
+            border-left: 4px solid var(--cri-red); 
             border-radius: 10px; 
             padding: 12px; 
             margin-bottom: 12px; 
@@ -1392,7 +1393,7 @@ function formatStatoPaziente($stato) {
                                         </select>
                                     </div>
                                     <div class="form-group"><label>Codice Missione</label><input type="text" name="codice_assegnazione" class="form-control" placeholder="Es. MISS-001"></div>
-                                    <div class="form-group"><label>Scheda missione</label><input type="text" name="codice_scheda_missione" class="form-control" placeholder="Es. MISS-123"></div>
+                                    <div class="form-group"><label>Scheda AREU</label><input type="text" name="codice_scheda_areu" class="form-control" placeholder="Es. AREU-123"></div>
                                 </div>
                             </div>
 
@@ -1413,7 +1414,7 @@ function formatStatoPaziente($stato) {
                                 <div style="font-weight:bold; font-size:0.75rem; color:#991b1b; text-transform:uppercase; margin-bottom:8px;">Codice Nero / Decesso</div>
                                 <div class="form-grid" style="grid-template-columns: 1fr 1fr; margin-bottom:8px;">
                                     <div class="form-group"><label>Ora Accertamento</label><input type="time" name="ora_decesso" class="form-control"></div>
-                                    <div class="form-group"><label>Codice missione</label><input type="text" name="decesso_codice_missione" class="form-control" placeholder="Es. MISS-123"></div>
+                                    <div class="form-group"><label>Codice Missione AREU</label><input type="text" name="decesso_codice_missione" class="form-control" placeholder="Es. MISS-AREU"></div>
                                 </div>
                                 <div class="form-grid" style="grid-template-columns: 1fr 1fr; margin-bottom:8px;">
                                     <div class="form-group">
@@ -1452,7 +1453,7 @@ function formatStatoPaziente($stato) {
     <div id="gateModal" class="modal-overlay">
         <div class="modal-content">
             <button type="button" class="modal-close" onclick="closeModal('gateModal')">&times;</button>
-            <h2 style="color:var(--geem-red); font-size:1.15rem; margin-bottom:15px; font-weight:700;">Gate PMA • Triage d'Ingresso</h2>
+            <h2 style="color:var(--cri-red); font-size:1.15rem; margin-bottom:15px; font-weight:700;">Gate PMA • Triage d'Ingresso</h2>
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                 <input type="hidden" name="action" value="accettazione_gate">
@@ -1544,7 +1545,7 @@ function formatStatoPaziente($stato) {
 
                 <div class="form-group" style="display:flex; align-items:center; gap:10px; margin-bottom:20px;">
                     <input type="checkbox" name="is_contaminato" value="1" id="cCheck" style="width:20px; height:20px;">
-                    <label for="cCheck" style="margin:0; text-transform:none; color:var(--geem-red); font-weight:700;">Paziente Contaminato</label>
+                    <label for="cCheck" style="margin:0; text-transform:none; color:var(--cri-red); font-weight:700;">Paziente Contaminato</label>
                 </div>
 
                 <div style="display:flex; gap:10px;">

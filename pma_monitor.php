@@ -4,6 +4,7 @@
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+User::requirePmaAccess();
 
 if (!isset($_SESSION['active_event_id'])) {
     header('Location: dashboard.php');

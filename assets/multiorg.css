@@ -1,0 +1,12 @@
+
+:root{--org-primary:#E30613;--org-dark:#b2040f;--org-accent:#fee2e2;--org-on-primary:#fff}
+body.org-protezione-civile{--org-primary:#0057a8;--org-dark:#003d75;--org-accent:#ffcc00;--cri-red:#0057a8;--cri-dark:#003d75}
+body.org-anpas{--org-primary:#007a3d;--org-dark:#005c2e;--org-accent:#e6f4ec;--cri-red:#007a3d;--cri-dark:#005c2e}
+body.org-misericordie{--org-primary:#6d28d9;--org-dark:#4c1d95;--org-accent:#ede9fe;--cri-red:#6d28d9;--cri-dark:#4c1d95}
+body[class*="org-"] .brand-title,body[class*="org-"] .page-header-box h1,body[class*="org-"] .u-section-heading{color:var(--org-primary)!important}
+body[class*="org-"] .btn,body[class*="org-"] .btn-primary{background:var(--org-primary)!important;color:var(--org-on-primary)!important}
+body[class*="org-"] .btn:hover,body[class*="org-"] .btn-primary:hover{background:var(--org-dark)!important}
+body[class*="org-"] .nav-item.open>.nav-dropdown-btn,body[class*="org-"] .nav-dropdown-panel a:hover,body[class*="org-"] .nav-dropdown-panel a.active{color:var(--org-primary)!important}
+body.org-protezione-civile .app-navbar-island{border-top:5px solid #ffcc00}
+.org-type-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:var(--org-accent);color:var(--org-dark);font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.02em}
+@media(max-width:768px){.org-type-badge{font-size:.68rem}}

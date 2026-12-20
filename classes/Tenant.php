@@ -3,22 +3,28 @@
 // GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/UploadSecurity.php';
+require_once __DIR__ . '/OrganizationType.php';
 
 class Tenant {
     public const DEFAULT_LOGO = 'assets/image/logo-geem-default.png';
-    private static ?array $cachedComitati = null;
+        private static ?array $cachedComitati = null;
 
     /**
      * Get all active committees ordered by name.
      */
-    public static function getAll(): array {
-        if (self::$cachedComitati !== null) {
+    public static function getAll(?string $type = null): array {
+        OrganizationType::ensureSchema();
+        if ($type === null && self::$cachedComitati !== null) {
             return self::$cachedComitati;
         }
-
         try {
             $pdo = DB::pdo();
-            $stmt = $pdo->query("SELECT id, codice, nome, logo_path, attivo, created_at FROM comitati WHERE attivo = 1 ORDER BY nome ASC");
+            if ($type !== null && OrganizationType::isValid($type)) {
+                $stmt = $pdo->prepare("SELECT id, codice, nome, logo_path, attivo, tipo_organizzazione, created_at FROM comitati WHERE attivo = 1 AND tipo_organizzazione = ? ORDER BY nome ASC");
+                $stmt->execute([OrganizationType::normalize($type)]);
+                return $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+            $stmt = $pdo->query("SELECT id, codice, nome, logo_path, attivo, tipo_organizzazione, created_at FROM comitati WHERE attivo = 1 ORDER BY tipo_organizzazione ASC, nome ASC");
             self::$cachedComitati = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
             error_log('GEEM Hub: impossibile leggere la tabella comitati: ' . $e->getMessage());
@@ -27,6 +33,10 @@ class Tenant {
         return self::$cachedComitati;
     }
 
+    private static function isPieveRow(array $comitato): bool {
+        return (int)($comitato['id'] ?? 0) === 1
+            || strtoupper(trim((string)($comitato['nome'] ?? ''))) === 'PIEVE EMANUELE';
+    }
 
     public static function logoPathFromRow(array $comitato): string {
         if (!empty($comitato['logo_path'])) {
@@ -40,6 +50,7 @@ class Tenant {
      * Get committee by ID
      */
     public static function getById(int $id): ?array {
+        OrganizationType::ensureSchema();
         try {
             $pdo = DB::pdo();
             $stmt = $pdo->prepare("SELECT * FROM comitati WHERE id = ?");
@@ -82,6 +93,20 @@ class Tenant {
         return (int)$_SESSION['comitato_id'];
     }
 
+    public static function getCurrentType(): string {
+        $id=self::getCurrentId();
+        if($id){ $row=self::getById($id); if($row) return OrganizationType::normalize($row['tipo_organizzazione'] ?? null); }
+        return OrganizationType::normalize($_SESSION['tipo_organizzazione'] ?? null);
+    }
+    public static function currentTypeLabel(): string { return OrganizationType::label(self::getCurrentType()); }
+    public static function currentSingular(): string { return OrganizationType::singular(self::getCurrentType()); }
+    public static function currentPlural(): string { return OrganizationType::plural(self::getCurrentType()); }
+    public static function pmaAllowedForCurrent(): bool {
+        if(self::getCurrentId()===null) return true; // super admin senza tenant: accesso tecnico, pagine PMA richiedono evento/tenant
+        return OrganizationType::pmaAllowed(self::getCurrentType());
+    }
+    public static function themeClass(?string $type=null): string { return OrganizationType::cssClass($type ?? self::getCurrentType()); }
+
     /**
      * Get active Comitato Name from session
      */
@@ -89,6 +114,17 @@ class Tenant {
         return $_SESSION['comitato_nome'] ?? 'Amministrazione Generale';
     }
 
+    /**
+     * Check if active comitato is Pieve Emanuele
+     */
+    public static function isPieveEmanuele(): bool {
+        $id = self::getCurrentId();
+        if ($id === 1) {
+            return true;
+        }
+        $nome = strtoupper(trim(self::getCurrentName()));
+        return $nome === 'PIEVE EMANUELE';
+    }
 
     /**
      * Get the logo path for the current active comitato or default GEEM logo.
@@ -120,6 +156,7 @@ class Tenant {
             $_SESSION['comitato_id'] = null;
             $_SESSION['comitato_nome'] = 'Amministrazione Generale';
             $_SESSION['comitato_logo'] = self::DEFAULT_LOGO;
+            $_SESSION['tipo_organizzazione'] = OrganizationType::CROCE_ROSSA;
             return;
         }
 
@@ -128,6 +165,7 @@ class Tenant {
             $_SESSION['comitato_id'] = (int)$comitato['id'];
             $_SESSION['comitato_nome'] = $comitato['nome'];
             $_SESSION['comitato_logo'] = self::getLogoFor((int)$comitato['id']);
+            $_SESSION['tipo_organizzazione'] = OrganizationType::normalize($comitato['tipo_organizzazione'] ?? null);
         }
     }
 
@@ -172,7 +210,7 @@ class Tenant {
         $comitato = self::getById($comitatoId);
         $defaults = [
             'comitato_id' => $comitatoId,
-            'nome_esteso' => $comitato ? 'Comitato di ' . $comitato['nome'] : '',
+            'nome_esteso' => $comitato ? (OrganizationType::normalize($comitato['tipo_organizzazione'] ?? null) === OrganizationType::CROCE_ROSSA ? 'Croce Rossa Italiana - Comitato di ' . $comitato['nome'] : $comitato['nome']) : '',
             'indirizzo' => '', 'cap' => '', 'citta' => '', 'provincia' => '',
             'codice_fiscale' => '', 'partita_iva' => '', 'piva_cf' => '', 'sdi' => '',
             'pec' => '', 'email' => '', 'telefono' => '', 'sito_web' => '',
@@ -198,7 +236,7 @@ class Tenant {
 
     private static function validateLogoUpload(array $file): array {
         try {
-            $quarantine = UploadSecurity::quarantine($file, UploadSecurity::defaultQuarantineDir(), 4 * 1024 * 1024, ['png','jpg','jpeg','webp']);
+            $quarantine = UploadSecurity::quarantine($file, dirname(__DIR__, 3) . '/geemt-upload-quarantine', 4 * 1024 * 1024, ['png','jpg','jpeg','webp']);
             $validated = UploadSecurity::validate($quarantine, ['png','jpg','webp'], ['min_width'=>100,'min_height'=>50,'max_width'=>4000,'max_height'=>4000,'max_pixels'=>16000000]);
             return ['success'=>true,'ext'=>$validated['ext'],'validated'=>$validated,'quarantine'=>$quarantine];
         } catch (Throwable $e) {

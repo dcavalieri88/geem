@@ -5,6 +5,7 @@ require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/Tenant.php';
+require_once __DIR__ . '/classes/OrganizationType.php';
 
 if (!isset($_SESSION['user_id'])) { header('Location: login.php'); exit; }
 User::requireAdmin();
@@ -65,11 +66,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $msg = $result['message'];
                 User::audit($action === 'upload_logo' ? 'tenant_logo_aggiornato' : 'tenant_logo_secondario_aggiornato', 'comitato', $targetComitatoId);
                 $comitato = Tenant::getById($targetComitatoId);
-            } else $err = $result['message'];
+            } else { $err = $result['message']; User::audit('upload_rifiutato','comitato',$targetComitatoId,'Logo: '.$err); }
         }
     } elseif ($action === 'reset_logo') {
         if (Tenant::resetLogo($targetComitatoId)) {
-            $msg = 'Logo ripristinato al logo GEEM predefinito.';
+            $msg = $targetComitatoId === 1 ? 'Logo ripristinato al logo GEEM predefinito.' : 'Logo ripristinato al logo GEEM predefinito.';
             User::audit('tenant_logo_ripristinato', 'comitato', $targetComitatoId);
             $comitato = Tenant::getById($targetComitatoId);
         } else $err = 'Errore durante il ripristino del logo.';
@@ -83,6 +84,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $currentLogo = Tenant::getLogoFor($targetComitatoId);
 $secondaryLogo = Tenant::getSecondaryLogoFor($targetComitatoId);
 $tenantInfo = Tenant::getInfo($targetComitatoId);
+$orgType = OrganizationType::normalize($comitato['tipo_organizzazione'] ?? null);
+$orgSingular = OrganizationType::singular($orgType);
+$orgLabel = OrganizationType::label($orgType);
 function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
 ?>
 <!DOCTYPE html>
@@ -90,13 +94,13 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Impostazioni Identità Comitato • GEEM Hub</title>
+    <title>Impostazioni Identità <?= h($orgSingular) ?> • GEEM Hub</title>
     <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         :root {
-            --geem-red: #E30613;
-            --geem-dark: #b2040f;
+            --cri-red: #E30613;
+            --cri-dark: #b2040f;
             --bg-base: #f5f5f7;
             --card-bg: #ffffff;
             --text-main: #1d1d1f;
@@ -192,7 +196,7 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
         }
         .form-control:focus {
             outline: none;
-            border-color: var(--geem-red);
+            border-color: var(--cri-red);
             box-shadow: 0 0 0 3px rgba(227, 6, 19, 0.12);
         }
 
@@ -243,10 +247,10 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
             transition: all 0.2s ease;
         }
         .btn-primary {
-            background: var(--geem-red);
+            background: var(--cri-red);
             color: #fff;
         }
-        .btn-primary:hover { background: var(--geem-dark); }
+        .btn-primary:hover { background: var(--cri-dark); }
 
         .btn-secondary {
             background: #e5e5ea;
@@ -268,7 +272,7 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
 
 <div class="container">
     <div class="header-section">
-        <h1><i class="bi bi-building-gear" style="color: var(--geem-red);"></i> Identità e Impostazioni Comitato</h1>
+        <h1><i class="bi bi-building-gear" style="color: var(--cri-red);"></i> Identità e Impostazioni <?= h($orgSingular) ?></h1>
         <p>Loghi, intestazione fiscale e contatti usati in tutti i PDF di <?= h($comitato['nome']) ?></p>
     </div>
 
@@ -282,7 +286,7 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
     <?php if ($isGeneral): ?>
         <div class="card" style="padding: 20px; margin-bottom: 24px; background: #f8f9fa;">
             <form method="get" style="margin: 0;">
-                <label for="comitato_search" style="font-weight: bold; margin-bottom: 8px; display: block;">Seleziona Comitato da configurare (Admin Globale):</label>
+                <label for="comitato_search" style="font-weight: bold; margin-bottom: 8px; display: block;">Seleziona organizzazione da configurare (Admin Globale):</label>
                 <input id="comitato_search" type="search" class="form-control" placeholder="Scrivi una parte del nome" data-comitato-target="comitato_select" autocomplete="off">
                 <select id="comitato_select" name="comitato_id" class="form-control" onchange="this.form.submit()">
                     <?php foreach ($comitatiList as $c): ?>
@@ -306,8 +310,8 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
             <input type="hidden" name="target_comitato_id" value="<?= $targetComitatoId ?>">
 
             <div class="form-group"><label>Denominazione estesa</label>
-                <input type="text" name="nome_esteso" class="form-control" maxlength="255" required value="<?= h($tenantInfo['nome_esteso']) ?>" placeholder="Es: Comitato territoriale di soccorso e assistenza">
-                <div class="hint">Intestazione principale di tutti i PDF del Comitato.</div></div>
+                <input type="text" name="nome_esteso" class="form-control" maxlength="255" required value="<?= h($tenantInfo['nome_esteso']) ?>" placeholder="Denominazione ufficiale completa">
+                <div class="hint">Intestazione principale di tutti i PDF dell’organizzazione.</div></div>
             <div class="form-group"><label>Indirizzo sede</label>
                 <input type="text" name="indirizzo" class="form-control" maxlength="255" value="<?= h($tenantInfo['indirizzo']) ?>" placeholder="Via e numero civico"></div>
             <div class="form-row">
@@ -330,7 +334,7 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
             </div>
             <div class="btn-group">
                 <button type="submit" class="btn btn-primary">
-                    <i class="bi bi-floppy-fill"></i> Salva identità Comitato
+                    <i class="bi bi-floppy-fill"></i> Salva identità <?= h($orgSingular) ?>
                 </button>
             </div>
         </form>
@@ -338,15 +342,15 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
 
     <div class="logo-grid">
     <div class="card logo-card">
-        <div class="card-title"><i class="bi bi-palette-fill"></i> Logo Comitato</div>
-        <div class="preview-wrapper"><img id="logoPreview" src="<?= h($currentLogo) ?>" alt="Anteprima logo Comitato" class="preview-img"></div>
-        <div class="hint"><?= !empty($comitato['logo_path']) ? 'Logo personalizzato del Comitato.' : 'Logo GEEM predefinito.' ?></div>
+        <div class="card-title"><i class="bi bi-palette-fill"></i> Logo <?= h($orgSingular) ?></div>
+        <div class="preview-wrapper"><img id="logoPreview" src="<?= h($currentLogo) ?>" alt="Anteprima logo organizzazione" class="preview-img"></div>
+        <div class="hint"><?= !empty($comitato['logo_path']) ? 'Logo personalizzato dell’organizzazione.' : 'Logo GEEM predefinito.' ?></div>
         <form method="post" enctype="multipart/form-data" style="margin-top:16px">
 <?= geem_csrf_field() ?>
             <input type="hidden" name="action" value="upload_logo"><input type="hidden" name="target_comitato_id" value="<?= $targetComitatoId ?>">
-            <div class="form-group"><label for="logo_file">Carica logo Comitato (PNG, JPG, WEBP, max 4MB)</label>
+            <div class="form-group"><label for="logo_file">Carica logo <?= h($orgSingular) ?> (PNG, JPG, WEBP, max 4MB)</label>
             <input type="file" id="logo_file" name="logo_file" class="form-control" accept="image/png,image/jpeg,image/webp" required onchange="previewUpload(this,'logoPreview')"></div>
-            <button type="submit" class="btn btn-primary"><i class="bi bi-cloud-arrow-up-fill"></i> Salva logo Comitato</button>
+            <button type="submit" class="btn btn-primary"><i class="bi bi-cloud-arrow-up-fill"></i> Salva logo <?= h($orgSingular) ?></button>
         </form>
         <?php if (!empty($comitato['logo_path'])): ?>
         <form method="post" style="margin-top:12px" onsubmit="return confirm('Ripristinare il logo predefinito?')">
@@ -355,8 +359,8 @@ function h($v): string { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES,
         <?php endif; ?>
     </div>
     <div class="card logo-card">
-        <div class="card-title"><i class="bi bi-images"></i> Logo secondario locale</div>
-        <div class="preview-wrapper"><?php if ($secondaryLogo): ?><img id="secondaryLogoPreview" src="<?= h($secondaryLogo) ?>" alt="Anteprima logo secondario" class="preview-img"><?php else: ?><img id="secondaryLogoPreview" alt="" class="preview-img" style="display:none"><span class="hint">Nessun logo secondario: nei PDF resta solo il logo Comitato.</span><?php endif; ?></div>
+        <div class="card-title"><i class="bi bi-images"></i> Logo secondario / SOL locale</div>
+        <div class="preview-wrapper"><?php if ($secondaryLogo): ?><img id="secondaryLogoPreview" src="<?= h($secondaryLogo) ?>" alt="Anteprima logo secondario" class="preview-img"><?php else: ?><img id="secondaryLogoPreview" alt="" class="preview-img" style="display:none"><span class="hint">Nessun logo secondario: nei PDF resta solo il logo organizzazione<?= $targetComitatoId === 1 ? '' : '' ?>.</span><?php endif; ?></div>
         <form method="post" enctype="multipart/form-data" style="margin-top:16px">
 <?= geem_csrf_field() ?>
             <input type="hidden" name="action" value="upload_secondary_logo"><input type="hidden" name="target_comitato_id" value="<?= $targetComitatoId ?>">

@@ -120,7 +120,8 @@ class PasswordReset {
      * Genera un link per un utente attivo. L'autorizzazione dell'admin e il
      * controllo del Comitato di appartenenza avvengono in admin_users.php.
      */
-    public static function generateForUserId(int $userId, string $source = 'admin_manual'): array {
+    public static function generateActivationForUserId(int $userId): array { return self::generateForUserId($userId,'activation',7*24*60); }
+    public static function generateForUserId(int $userId, string $source = 'admin_manual', int $minutes = self::TOKEN_MINUTES): array {
         self::ensureSchema();
         $stmt = DB::pdo()->prepare("SELECT * FROM users WHERE id = ? AND active = 1");
         $stmt->execute([$userId]);
@@ -144,7 +145,7 @@ class PasswordReset {
             $pdo->prepare(
                 "INSERT INTO password_reset_tokens
                     (user_id, token_hash, expires_at, requested_ip)
-                 VALUES (?, ?, DATE_ADD(NOW(), INTERVAL " . self::TOKEN_MINUTES . " MINUTE), ?)"
+                 VALUES (?, ?, DATE_ADD(NOW(), INTERVAL " . max(5,$minutes) . " MINUTE), ?)"
             )->execute([$userId, hash('sha256', $token), self::ip()]);
             $pdo->commit();
         } catch (Throwable $e) {
@@ -155,13 +156,14 @@ class PasswordReset {
         self::audit(
             'password_reset_link_generated',
             $userId,
-            'source=' . $source . '; expires_minutes=' . self::TOKEN_MINUTES
+            'source=' . $source . '; expires_minutes=' . $minutes
         );
         return [
             'ok' => true,
             'reason' => 'generated',
             'url' => self::resetUrl($token),
-            'expires_minutes' => self::TOKEN_MINUTES,
+            'expires_minutes' => $minutes,
+            'expires_days' => intdiv($minutes,1440),
             'username' => (string)$user['username'],
         ];
     }

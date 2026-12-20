@@ -83,3 +83,7 @@ tenant configurato: va trasmesso esclusivamente via HTTPS. Password, segreti
 TOTP, token di sessione e token GPS non vengono mai sincronizzati. I
 conflitti non vengono risolti automaticamente: restano nel registro
 `sync_conflicts` finche' un amministratore non sceglie la versione valida.
+
+## Multi-organizzazione
+
+GEEM Hub supporta profili tenant separati per Croce Rossa, Protezione Civile, ANPAS e Misericordie nello stesso database. Il modulo PMA è attivo per Croce Rossa, ANPAS e Misericordie e bloccato lato server per Protezione Civile. Le richieste pubbliche di attivazione richiedono approvazione manuale del super admin; nessuna email automatica viene inviata. Configura l'indirizzo di supporto della tua installazione prima dell'uso pubblico.

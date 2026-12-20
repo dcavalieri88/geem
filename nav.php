@@ -3,6 +3,8 @@
 // GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/OrganizationType.php';
+require_once __DIR__ . '/classes/ActivationRequests.php';
 
 $current_page = basename($_SERVER['PHP_SELF']);
 $roleName = $_SESSION['role'] ?? 'Utente';
@@ -13,23 +15,29 @@ $navEventiPages = ['gestione_eventi.php','evento_dashboard.php','entra_evento.ph
 $navOperativitaActive = in_array($current_page, $navEventiPages, true)
     || strpos($current_page, 'magazzino') === 0
     || in_array($current_page, ['rubrica_volontari.php','gestione_mezzi.php','gestione_radio.php'], true);
-$navAdminActive = in_array($current_page, ['admin_users.php','admin_log.php','gestione_logo.php','sincronizzazione.php'], true);
+$navAdminActive = in_array($current_page, ['admin_users.php','admin_log.php','gestione_logo.php','sincronizzazione.php','admin_richieste.php'], true);
+$currentOrgType = Tenant::getCurrentType();
+$currentOrgLabel = OrganizationType::label($currentOrgType);
+$currentOrgSingular = OrganizationType::singular($currentOrgType);
+$pendingRequests = $isGeneralAdminNav ? ActivationRequests::pendingCount() : 0;
 $navAccountActive = in_array($current_page, ['cambia_password.php','sicurezza_2fa.php'], true);
 
 $currentTenantLogo = Tenant::getCurrentLogo();
 $currentTenantName = Tenant::getCurrentName();
 $currentTenantId = Tenant::getCurrentId();
 ?>
-<link rel="stylesheet" href="assets/geem.css?v=20261218menu1">
+<link rel="stylesheet" href="assets/geem.css?v=20261220multiorg1">
+<link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg1">
+<script>document.body.classList.add(<?= json_encode(Tenant::themeClass()) ?>);</script>
 <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261218switchermobile1">
 <div class="navbar-container">
     <nav class="app-navbar-island" aria-label="Menu principale">
         <div class="nav-brand">
             <a href="dashboard.php" class="brand-link" title="Dashboard">
-                <img src="<?= htmlspecialchars($currentTenantLogo) ?>" alt="Logo Comitato" class="nav-tenant-logo">
+                <img src="<?= htmlspecialchars($currentTenantLogo) ?>" alt="Logo organizzazione" class="nav-tenant-logo">
                 <div class="brand-text-group">
                     <span class="brand-title">GEEM Hub</span>
-                    <span class="brand-sub"><?= htmlspecialchars($currentTenantName) ?></span>
+                    <span class="brand-sub"><?= htmlspecialchars($currentTenantName) ?></span><?php if($currentTenantId!==null): ?><span class="org-type-badge"><?= htmlspecialchars($currentOrgLabel) ?></span><?php endif; ?>
                 </div>
             </a>
         </div>
@@ -53,8 +61,8 @@ $currentTenantId = Tenant::getCurrentId();
             <div class="nav-dropdown-panel" id="nav-amministrazione">
             <a href="admin_users.php" class="<?= $current_page === 'admin_users.php' ? 'active' : '' ?>">Utenti</a>
             <a href="admin_log.php" class="<?= $current_page === 'admin_log.php' ? 'active' : '' ?>">Log</a>
-            <a href="gestione_logo.php" class="<?= $current_page === 'gestione_logo.php' ? 'active' : '' ?>">Identità Comitato</a>
-            <?php if ($isGeneralAdminNav): ?><a href="sincronizzazione.php" class="<?= $current_page === 'sincronizzazione.php' ? 'active' : '' ?>">Sincronizzazione GEEM</a><?php endif; ?>
+            <a href="gestione_logo.php" class="<?= $current_page === 'gestione_logo.php' ? 'active' : '' ?>">Identità <?= htmlspecialchars($currentOrgSingular) ?></a>
+            <?php if ($isGeneralAdminNav): ?><a href="admin_richieste.php" class="<?= $current_page === 'admin_richieste.php' ? 'active' : '' ?>">Richieste attivazione<?= $pendingRequests ? ' ('.$pendingRequests.')' : '' ?></a><a href="sincronizzazione.php" class="<?= $current_page === 'sincronizzazione.php' ? 'active' : '' ?>">Sincronizzazione GEEM</a><?php endif; ?>
             </div></div>
             <?php endif; ?>
             <div class="nav-item align-right <?= $navAccountActive ? 'has-active' : '' ?>" data-dropdown>
@@ -68,11 +76,11 @@ $currentTenantId = Tenant::getCurrentId();
         <div class="nav-actions">
             <?php if ($isGeneralAdminNav): ?>
                 <div class="nav-tenant-switcher-box">
-                    <form method="POST" action="switch_comitato.php" class="nav-tenant-switcher-form"><?= geem_csrf_field() ?><input type="search" id="geemtComitatoSearch" placeholder="Cerca Comitato" aria-label="Cerca Comitato scrivendo anche solo una parte del nome" class="nav-tenant-select" data-comitato-target="geemtTenantSelect"><select name="comitato_id" id="geemtTenantSelect" onchange="this.form.submit()" class="nav-tenant-select" title="Seleziona Comitato per operare come Admin Generale">
-                        <option value="admin_generale" <?= ($currentTenantId === null) ? 'selected' : '' ?>>Tutti i Comitati (Admin Gen)</option>
+                    <form method="POST" action="switch_comitato.php" class="nav-tenant-switcher-form"><?= geem_csrf_field() ?><input type="search" id="geemtComitatoSearch" placeholder="Cerca organizzazione" aria-label="Cerca organizzazione scrivendo anche solo una parte del nome" class="nav-tenant-select" data-comitato-target="geemtTenantSelect"><select name="comitato_id" id="geemtTenantSelect" onchange="this.form.submit()" class="nav-tenant-select" title="Seleziona organizzazione per operare come Admin Generale">
+                        <option value="admin_generale" <?= ($currentTenantId === null) ? 'selected' : '' ?>>Tutte le organizzazioni (Admin Gen)</option>
                         <?php foreach (Tenant::getAll() as $tc): ?>
                             <option value="<?= (int)$tc['id'] ?>" <?= ($currentTenantId === (int)$tc['id']) ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($tc['nome']) ?>
+                                <?= htmlspecialchars($tc['nome']) ?> — <?= htmlspecialchars(OrganizationType::label($tc['tipo_organizzazione'] ?? null)) ?>
                             </option>
                         <?php endforeach; ?>
                     </select></form>

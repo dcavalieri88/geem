@@ -1,0 +1,23 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-only
+// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
+require_once __DIR__ . '/classes/Security.php'; geem_session_start();
+require_once __DIR__ . '/classes/OrganizationType.php';
+function e($s){return htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');}
+$type=OrganizationType::normalize($_GET['tipo']??null); $meta=OrganizationType::meta($type);
+?>
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Termini e responsabilità • GEEM Hub</title><link rel="stylesheet" href="assets/geem.css?v=20261220multiorg1"><link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg1">
+<style>body{margin:0;background:#f5f5f7}.wrap{max-width:920px;margin:auto;padding:24px}.card{background:#fff;border-radius:16px;padding:28px;box-shadow:0 8px 30px rgba(0,0,0,.08)}h1{color:var(--org-primary)}h2{margin-top:26px}.back{display:inline-block;margin-bottom:16px;color:var(--org-primary);font-weight:700}@media(max-width:600px){.wrap{padding:12px}.card{padding:20px}}</style></head>
+<body class="<?=e(OrganizationType::cssClass($type))?>"><main class="wrap"><a class="back" href="richiesta_attivazione.php?tipo=<?=e($type)?>">← Torna alla richiesta</a><article class="card">
+<h1>Termini di utilizzo, privacy e responsabilità</h1><p><strong>Versione <?=e(OrganizationType::TERMS_VERSION)?></strong> · Percorso <?=e($meta['label'])?></p>
+<h2>1. Servizio gratuito senza assistenza dedicata</h2><p>GEEM Hub è fornito gratuitamente, così com'è, senza garanzia di continuità, disponibilità, idoneità a uno scopo specifico, tempi di risposta o tempi di ripristino. Non è prevista assistenza dedicata. Segnalazioni possono essere inviate a <a href="mailto:support@example.org">support@example.org</a> e vengono lette quando possibile.</p>
+<h2>2. Nessuna ufficialità</h2><p>GEEM Hub è un progetto indipendente. Non è un sistema ufficiale di Croce Rossa, Protezione Civile, ANPAS, Misericordie o di altre istituzioni e l'attivazione di un profilo non implica autorizzazione, approvazione o riconoscimento istituzionale.</p>
+<h2>3. Solo organizzazioni iscritte a elenchi ufficiali</h2><p>La richiesta è riservata a organizzazioni iscritte a elenchi ufficiali pertinenti. Il richiedente dichiara di essere autorizzato a rappresentare l'organizzazione e che i dati forniti sono veri. La richiesta può essere verificata, rifiutata o sospesa in caso di dati incompleti, non verificabili, duplicati o uso improprio.</p>
+<h2>4. Responsabilità sui dati e sulle decisioni</h2><p>Ogni organizzazione è responsabile dei dati inseriti, della loro liceità, accuratezza, aggiornamento, conservazione ed esportazione, nonché delle autorizzazioni necessarie per trattare dati di volontari, assistiti, pazienti e popolazione. È responsabile di utenti, ruoli, password, autenticazione a due fattori, documenti, rendicontazione e decisioni operative, sanitarie, amministrative e legali prese usando la piattaforma.</p>
+<h2>5. Privacy</h2><p>L'organizzazione utilizzatrice determina finalità e mezzi del trattamento dei propri dati operativi e deve fornire le informative e raccogliere i consensi o individuare le basi giuridiche richieste. I dati della richiesta di attivazione sono usati per verificare l'organizzazione, gestire approvazione, sicurezza e comunicazioni collegate. Non inserire nel form dati sanitari o dati di assistiti.</p>
+<h2>6. Sicurezza e copie</h2><p>Sono applicate misure tecniche ragionevoli e backup, ma nessun sistema è immune da guasti o attacchi. L'organizzazione deve esportare e conservare copie dei dati importanti e segnalare tempestivamente accessi sospetti o incidenti.</p>
+<h2>7. Sospensione</h2><p>Il profilo può essere sospeso o disattivato per abuso, rischio sicurezza, dati falsi, violazione dei termini, richieste dell'autorità o necessità tecniche. La sospensione non cancella automaticamente i dati.</p>
+<h2>8. Alternativa open source</h2><p>Chi non accetta queste condizioni o desidera controllo completo può scaricare il codice sorgente distribuito con licenza GNU AGPL v3 da <a href="https://github.com/dcavalieri88/geem" target="_blank" rel="noopener">GitHub</a> e installarlo sui propri sistemi, assumendosi gestione, sicurezza, backup, aggiornamenti e responsabilità.</p>
+<h2>9. Limiti di responsabilità</h2><p>Nei limiti consentiti dalla legge, il fornitore gratuito non risponde di danni indiretti, perdita di dati, interruzioni, decisioni dell'organizzazione o uso non conforme. Restano fermi gli obblighi inderogabili di legge e le responsabilità che non possono essere escluse.</p>
+</article></main></body></html>

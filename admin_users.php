@@ -9,6 +9,7 @@ require_once __DIR__ . '/classes/PasswordPolicy.php';
 require_once __DIR__ . '/classes/PasswordReset.php';
 PasswordReset::ensureSchema();
 require_once __DIR__ . '/classes/Tenant.php';
+require_once __DIR__ . '/classes/OrganizationType.php';
 
 if (!isset($_SESSION['user_id']) || !User::isAdmin()) {
     header('Location: dashboard.php');
@@ -66,17 +67,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $userComitatoId = $activeComitatoId;
     }
 
-    if (PasswordPolicy::validate($password,$username) !== null) {
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $message = 'Email obbligatoria per i nuovi utenti: serve per il reset password.';
+    } elseif (PasswordPolicy::validate($password,$username) !== null) {
         $message = PasswordPolicy::validate($password,$username);
     } elseif ($username !== '' && $nome !== '' && $cognome !== '') {
         $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
         try {
             $stmt = $pdo->prepare("INSERT INTO users (username, password, nome, cognome, email, role_id, active, comitato_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
             $stmt->execute([$username, $hashedPassword, $nome, $cognome, $email, $role_id, $userComitatoId]);
-            $message = "Utente creato con successo per il comitato selezionato!";
+            $message = "Utente creato con successo per l’organizzazione selezionata!";
             $newUserId=(int)$pdo->lastInsertId(); PasswordPolicy::forceChange($newUserId); User::audit('user_created', 'user', $newUserId, $username . ' comitato_id=' . ($userComitatoId ?? 'generale'));
         } catch (\PDOException $e) {
-            $message = "Errore: Username già esistente in questo comitato o dati non validi.";
+            $message = "Errore: Username già esistente in questa organizzazione o dati non validi.";
         }
     } else {
         $message = "Compila tutti i campi obbligatori.";
@@ -129,6 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         User::audit('password_reset_admin_generate','user',$userId,'result='.($result['reason'] ?? ''));
     }
 }
+
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'reset_totp') {
     $userId=(int)($_POST['user_id'] ?? 0); $targetUser=$checkUserAccess($userId);
@@ -229,6 +233,7 @@ if ($isGeneralAdmin) {
 }
 $users = $stmtUsers->fetchAll(PDO::FETCH_ASSOC);
 $totpEnabledMap = Totp::enabledMap();
+$usersWithoutEmail = 0;
 
 $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
 ?>
@@ -424,14 +429,14 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
         <div class="page-header-box">
             <div>
                 <h1>Gestione Utenti <?= $isGeneralAdmin ? '(Generale)' : '• ' . htmlspecialchars(Tenant::getCurrentName()) ?></h1>
-                <p class="subtitle">Amministrazione degli operatori, ruoli e password per il comitato attivo.</p>
+                <p class="subtitle">Amministrazione degli operatori, ruoli e password per l’organizzazione attiva.</p>
             </div>
 
             <?php if ($isGeneralAdmin): ?>
                 <form method="get" style="display: flex; gap: 8px; align-items: center;">
-                    <label style="font-size: 0.85rem; font-weight: 600;">Filtra per Comitato:</label>
-                    <input type="search" id="filter_comitato_search" placeholder="Scrivi una parte del nome..." aria-label="Cerca Comitato scrivendo anche solo una parte del nome" class="form-control" style="width:220px" data-comitato-target="filter_comitato"><select id="filter_comitato" name="filter_comitato" class="form-control" style="width: 220px;" onchange="this.form.submit()">
-                        <option value="all" <?= ($filterComitato === 'all' || $filterComitato === '') ? 'selected' : '' ?>>Tutti i Comitati</option>
+                    <label style="font-size: 0.85rem; font-weight: 600;">Filtra per organizzazione:</label>
+                    <input type="search" id="filter_comitato_search" placeholder="Scrivi una parte del nome..." aria-label="Cerca organizzazione scrivendo anche solo una parte del nome" class="form-control" style="width:220px" data-comitato-target="filter_comitato"><select id="filter_comitato" name="filter_comitato" class="form-control" style="width: 220px;" onchange="this.form.submit()">
+                        <option value="all" <?= ($filterComitato === 'all' || $filterComitato === '') ? 'selected' : '' ?>>Tutte le organizzazioni</option>
                         <?php foreach ($comitatiList as $c): ?>
                             <option value="<?= (int)$c['id'] ?>" <?= ((string)$filterComitato === (string)$c['id']) ? 'selected' : '' ?>>
                                 <?= htmlspecialchars($c['nome']) ?>
@@ -442,6 +447,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
             <?php endif; ?>
         </div>
 
+        <?php if (!empty($usersWithoutEmail)): ?><div class="msg" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:14px;border-radius:10px;margin-bottom:16px;"><strong>Attenzione:</strong> <?= (int)$usersWithoutEmail ?> utenti senza email valida: non potranno usare il reset password via email.</div><?php endif; ?>
         <?php if ($message !== ''): ?>
             <div class="msg"><?= htmlspecialchars($message) ?></div>
         <?php endif; ?>
@@ -488,7 +494,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                         <th>ID</th>
                         <th>Username</th>
                         <th>Nome e Cognome</th>
-                        <th>Comitato</th>
+                        <th>Organizzazione</th>
                         <th>Email</th>
                         <th>Ruolo</th>
                         <th>Stato</th>
@@ -540,7 +546,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                                     </form>
 
                                     <?php if (!empty($u['active'])): ?><form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Generare un nuovo link reset monouso valido 30 minuti? I link precedenti saranno invalidati.');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="generate_password_reset"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm" style="background:#7c3aed;color:#fff;border:none;cursor:pointer;">Genera link reset</button></form><?php else: ?><button type="button" class="btn-sm btn-2fa-disabled" disabled title="Utente disattivato">Genera link reset</button><?php endif; ?>
-                                    <form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Impostare cambio password obbligatorio al prossimo accesso per compromissione o sospetto?');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="force_password_change"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm btn-warning">Forza cambio password</button></form>
+<form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Impostare cambio password obbligatorio al prossimo accesso per compromissione o sospetto?');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="force_password_change"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm btn-warning">Forza cambio password</button></form>
 <?php if (!empty($totpEnabledMap[(int)$u['id']]) && (int)$u['id'] !== (int)$_SESSION['user_id']): ?>
 <form method="POST" style="display:inline; margin:0;" onsubmit="return confirm('Azzerare autenticazione a due fattori per questo utente? Dovra riattivarla dal suo profilo.');"><?= geem_csrf_field() ?><input type="hidden" name="action" value="reset_totp"><input type="hidden" name="user_id" value="<?= $u['id'] ?>"><button type="submit" class="btn-sm btn-2fa-reset" title="Disattiva la 2FA di questo utente">Azzera 2FA</button></form>
 <?php elseif ((int)$u['id'] === (int)$_SESSION['user_id']): ?>
@@ -578,8 +584,8 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                 <div class="form-grid">
                     <?php if ($isGeneralAdmin): ?>
                     <div class="form-group">
-                        <label>Comitato di Appartenenza</label>
-                        <input type="search" id="assigned_comitato_search" placeholder="Scrivi anche solo una parte del nome..." aria-label="Cerca Comitato scrivendo anche solo una parte del nome" class="form-control" data-comitato-target="assigned_comitato_id"><select id="assigned_comitato_id" name="assigned_comitato_id" class="form-control">
+                        <label>Organizzazione di appartenenza</label>
+                        <input type="search" id="assigned_comitato_search" placeholder="Scrivi anche solo una parte del nome..." aria-label="Cerca organizzazione scrivendo anche solo una parte del nome" class="form-control" data-comitato-target="assigned_comitato_id"><select id="assigned_comitato_id" name="assigned_comitato_id" class="form-control">
                             <option value="null">-- Amministrazione Generale --</option>
                             <?php foreach ($comitatiList as $c): ?>
                                 <option value="<?= (int)$c['id'] ?>" <?= ((int)$c['id'] === $activeComitatoId) ? 'selected' : '' ?>>
@@ -608,7 +614,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                     </div>
                     <div class="form-group">
                         <label>Email</label>
-                        <input type="email" name="email" class="form-control" placeholder="operatore@cri.it">
+                        <input type="email" name="email" class="form-control" placeholder="operatore@cri.it" required>
                     </div>
                     <div class="form-group">
                         <label>Ruolo di Accesso</label>
@@ -619,7 +625,7 @@ $roles = $pdo->query("SELECT * FROM roles ORDER BY id ASC")->fetchAll(PDO::FETCH
                         </select>
                     </div>
                 </div>
-                <button type="submit" class="btn">Registra Nuovo Utente nel Comitato</button>
+                <button type="submit" class="btn">Registra nuovo utente</button>
             </form>
         </div>
     </div>

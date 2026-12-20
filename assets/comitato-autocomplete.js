@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: AGPL-3.0-only - GEEM Hub */
 (function(){
 'use strict';
 function norm(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
@@ -10,7 +9,7 @@ function init(input){
  var panel=document.createElement('div');panel.className='comitato-suggestions';panel.hidden=true;panel.setAttribute('role','listbox');panel.id=(input.id||select.id)+'_suggestions';wrap.appendChild(panel);
  input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-expanded','false');input.setAttribute('aria-controls',panel.id);input.autocomplete='off';
  select.classList.add('comitato-select-enhanced');select.setAttribute('aria-hidden','true');select.tabIndex=-1;
- var options=[...select.options].filter(function(o){return o.value!=='';}).map(function(o){return{value:o.value,label:o.text.trim()};});
+ function readOptions(){return [...select.options].filter(function(o){return o.value!==''&&!o.disabled&&!o.hidden;}).map(function(o){return{value:o.value,label:o.text.trim(),type:o.dataset.type||''};});} var options=readOptions(); select.addEventListener('geem:options-changed',function(){options=readOptions();input.value='';close();});
  var active=-1,current=[];
  function selected(){return options.find(function(o){return o.value===select.value;});}
  function syncInput(){var s=selected();if(s&&document.activeElement!==input)input.value=s.label;}
@@ -21,9 +20,9 @@ function init(input){
   if(sel&&q===norm(sel.label))q='';
   current=options.filter(function(o){return matches(o.label,q);}).sort(function(a,b){return rank(a.label,q)-rank(b.label,q)||a.label.localeCompare(b.label,'it');});
   panel.innerHTML='';active=-1;
-  if(!current.length){var empty=document.createElement('div');empty.className='comitato-no-results';empty.textContent='Nessun Comitato trovato per “'+input.value.trim()+'”.';panel.appendChild(empty);}
+  if(!current.length){var empty=document.createElement('div');empty.className='comitato-no-results';empty.textContent='Nessuna organizzazione trovata per “'+input.value.trim()+'”.';panel.appendChild(empty);}
   else{
-   var count=document.createElement('div');count.className='comitato-suggestion-count';count.textContent=current.length===1?'1 Comitato trovato':current.length+' Comitati trovati';panel.appendChild(count);
+   var count=document.createElement('div');count.className='comitato-suggestion-count';count.textContent=current.length===1?'1 organizzazione trovata':current.length+' organizzazioni trovate';panel.appendChild(count);
    current.slice(0,60).forEach(function(item,i){var b=document.createElement('button');b.type='button';b.className='comitato-suggestion';b.id=panel.id+'_'+i;b.setAttribute('role','option');b.textContent=item.label;b.addEventListener('mousedown',function(e){e.preventDefault();choose(item);});b.addEventListener('click',function(){choose(item);});panel.appendChild(b);});
    if(current.length>60){var more=document.createElement('div');more.className='comitato-suggestion-count';more.textContent='Mostrati i primi 60: aggiungi lettere per restringere.';panel.appendChild(more);}
   }
