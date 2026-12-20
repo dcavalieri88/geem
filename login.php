@@ -55,7 +55,18 @@ if ($selectedComitato !== '' && isset($comitatiLogos[(string)$selectedComitato])
     $currentLogo = $comitatiLogos[(string)$selectedComitato];
 }
 
-foreach ($comitati as $c) { if ((string)$selectedComitato === (string)$c['id']) $selectedType = OrganizationType::normalize($c['tipo_organizzazione'] ?? null); }
+$explicitType = $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['tipo']) && OrganizationType::isValid((string)$_GET['tipo']);
+foreach ($comitati as $c) {
+    if ((string)$selectedComitato === (string)$c['id']) {
+        $committeeType = OrganizationType::normalize($c['tipo_organizzazione'] ?? null);
+        if ($explicitType && $committeeType !== $selectedType) {
+            $selectedComitato = '';
+            $currentLogo = Tenant::DEFAULT_LOGO;
+        } elseif (!$explicitType) {
+            $selectedType = $committeeType;
+        }
+    }
+}
 $totpPending = !empty($_SESSION['totp_pending']) && is_array($_SESSION['totp_pending']);
 if ($totpPending && (int)($_SESSION['totp_pending']['expires'] ?? 0) < time()) { unset($_SESSION['totp_pending']); $totpPending=false; $err='Verifica scaduta. Accedi di nuovo.'; }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'totp_verify') {
