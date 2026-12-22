@@ -4,6 +4,8 @@ geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/PmaFase0.php';
 require_once __DIR__ . '/classes/PmaFase1.php';
+require_once __DIR__ . '/classes/PmaFase2.php';
+require_once __DIR__ . '/pma_fase2_pdf.php';
 User::requirePmaAccess();
 require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/GeemPdf.php';
@@ -34,7 +36,7 @@ $eventId = (int)$_SESSION['active_event_id'];
 $type = $_GET['type'] ?? 'registro';
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
-try { PmaFase1::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database PMA.'); }
+try { PmaFase1::ensureSchema($pdo); PmaFase2::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database PMA.'); }
 $event = PmaFase0::event($pdo,$eventId,false);
 if (!$event) { unset($_SESSION['active_event_id'],$_SESSION['active_event_name'],$_SESSION['is_pma_active']); http_response_code(403); exit('Evento PMA non disponibile nel contesto corrente.'); }
 User::audit('pma_export_pdf','pma',$id ?: $eventId,'tipo='.$type);
@@ -196,6 +198,7 @@ if ($type === 'paziente' && $id > 0) {
         </table>';
     }
 
+    try{$pma2=PmaFase2::patientBundle($pdo,$id,$eventId); $html.=pma2_pdf_sections($pma2,$paziente,true);}catch(Throwable $ex){error_log('PMA Fase2 PDF: '.$ex->getMessage());}
     $pdf->writeHTML($html, true, false, true, false, '');
     $pdf->Output('Scheda_Paziente_'.$paziente['codice_pma'].'.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
 

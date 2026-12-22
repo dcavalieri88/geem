@@ -1,12 +1,13 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-only
-// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant selezionato).
+// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant Pieve Emanuele).
 // Identita' stabile per UUID, hash canonico, rilevamento conflitti, tombstone.
 // Utenti/password/2FA NON vengono sincronizzati: i riferimenti utente viaggiano
 // come username e vengono rimappati localmente.
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/PmaFase1.php';
+require_once __DIR__ . '/PmaFase2.php';
 require_once __DIR__ . '/OrganizationType.php';
 
 class SyncEngine
@@ -54,6 +55,7 @@ class SyncEngine
             'pma_aree' => ['tenant' => true, 'refs' => ['event_id' => 'events'], 'vol_refs' => ['responsabile_volunteer_id'], 'exclude' => ['client_request_id'], 'natural' => [['event_id','codice']]],
             'pma_postazioni' => ['tenant' => true, 'refs' => ['event_id' => 'events','area_id' => 'pma_aree'], 'exclude' => ['client_request_id'], 'natural' => [['event_id','codice']]],
             'pma_equipe' => ['tenant' => true, 'refs' => ['event_id' => 'events','area_id' => 'pma_aree'], 'vol_refs' => ['volunteer_id'], 'exclude' => ['client_request_id']],
+            'pma_farmaci_catalogo' => ['tenant'=>true,'refs'=>['event_id'=>'events'],'user_refs'=>['created_by_user_id','updated_by_user_id'],'exclude'=>['client_request_id','scope_tenant','scope_event']],
             'pma_pazienti' => ['refs' => ['event_id' => 'events','pma_area_id'=>'pma_aree','pma_postazione_id'=>'pma_postazioni'],
                 'vol_refs' => ['medico_responsabile_id','medico_responsabile_volunteer_id','operatore_gate_id','pma_assigned_volunteer_id'],
                 'user_refs' => ['chiuso_da_user_id','riaperta_da_user_id'],
@@ -64,7 +66,7 @@ class SyncEngine
             'pma_diario_clinico' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['operatore_id'],
                 'exclude' => ['client_request_id'], 'include_created_at' => true,
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
-            'pma_prescrizioni' => ['refs' => ['paziente_id' => 'pma_pazienti'],
+            'pma_prescrizioni' => ['refs' => ['paziente_id' => 'pma_pazienti','catalogo_id'=>'pma_farmaci_catalogo'],
                 'vol_refs' => ['medico_id','medico_volunteer_id','somministrata_da_id','somministrata_da_volunteer_id','somministratore_id'],
                 'user_refs' => ['registrato_da_id','annullata_da_user_id'],
                 'exclude' => ['client_request_id'],
@@ -72,14 +74,24 @@ class SyncEngine
             'pma_addenda' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['autore_user_id'],
                 'exclude' => ['client_request_id'], 'include_created_at' => true, 'append_only' => true,
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
-            'pma_somministrazioni' => ['refs' => ['prescrizione_id' => 'pma_prescrizioni','paziente_id' => 'pma_pazienti'],
-                'vol_refs' => ['somministrata_da_volunteer_id'], 'user_refs' => ['registrato_da_user_id'],
+            'pma_farmaci_stock' => ['tenant'=>true,'refs'=>['event_id'=>'events','catalogo_id'=>'pma_farmaci_catalogo'],'exclude'=>['client_request_id','lotto_norm','scadenza_norm','quantita_attuale'],'natural'=>[['event_id','catalogo_id','lotto']]],
+            'pma_somministrazioni' => ['refs' => ['prescrizione_id' => 'pma_prescrizioni','paziente_id' => 'pma_pazienti','catalogo_id'=>'pma_farmaci_catalogo','stock_id'=>'pma_farmaci_stock'],
+                'vol_refs' => ['somministrata_da_volunteer_id','doppio_controllo_volunteer_id','allergia_override_medico_volunteer_id'], 'user_refs' => ['registrato_da_user_id'],
                 'exclude' => ['client_request_id','legacy_prescrizione_id'], 'include_created_at' => true, 'append_only' => true,
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
             'pma_valutazioni' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['operatore_id'],
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
             'pma_scheda_log' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['utente_id'],
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
+            'pma_farmaci_catalogo_history' => ['tenant'=>true,'refs'=>['event_id'=>'events','catalogo_id'=>'pma_farmaci_catalogo'],'user_refs'=>['autore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_triage_history' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_abcde' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_procedure' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id','assistente_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_ossigeno' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_vulnerabilita' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_familiari' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_consensi' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id','medico_volunteer_id','testimone_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_farmaci_movimenti' => ['tenant'=>true,'refs'=>['event_id'=>'events','stock_id'=>'pma_farmaci_stock','catalogo_id'=>'pma_farmaci_catalogo','paziente_id'=>'pma_pazienti','prescrizione_id'=>'pma_prescrizioni','somministrazione_id'=>'pma_somministrazioni'],'vol_refs'=>['sanitario_volunteer_id','testimone_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
             'articoli_seriali' => ['refs' => ['articolo_id' => 'articoli'],
                 'scope' => 'JOIN articoli a ON a.id = t.articolo_id AND a.comitato_id = ?',
                 'natural' => [['codice_barre_seriale'], ['articolo_id', 'numero_seriale']]],
@@ -141,7 +153,7 @@ class SyncEngine
         $this->tenantId = $tenantId;
         $this->privateDir = rtrim($privateDir, '/');
         if ($app === 'geemt' && $tenantId !== null) { try { OrganizationType::ensureSchema(); $st=$this->pdo->prepare('SELECT tipo_organizzazione FROM comitati WHERE id=?'); $st->execute([$tenantId]); $this->pmaAllowed=OrganizationType::pmaAllowed((string)($st->fetchColumn() ?: OrganizationType::CROCE_ROSSA)); } catch (Throwable $e) { $this->pmaAllowed=false; } }
-        $this->loadColumns();
+        try{PmaFase2::ensureSchema($this->pdo);}catch(Throwable $e){} $this->loadColumns();
         $this->loadUsers();
     }
 
@@ -658,7 +670,7 @@ class SyncEngine
                 if ($dry) {
                     $this->pdo->rollBack();
                 } else {
-                    $this->pdo->commit();
+                    try{PmaFase2::recalcStock($this->pdo,$this->tenantId);}catch(Throwable $e){} $this->pdo->commit();
                 }
             } catch (Throwable $e) {
                 if ($this->pdo->inTransaction()) $this->pdo->rollBack();
@@ -914,7 +926,7 @@ class SyncEngine
     }
 
     private function applyTombstone(string $table, string $uuid, bool $dry, array &$stats, array &$details): void
-    {
+    { $allCfg=self::tables(); if(!empty($allCfg[$table]['append_only'])){ if(!$dry)$this->recordConflict($table,$uuid,'append_only_delete',null,null,['tombstone'=>true]); $stats['conflicts']=($stats['conflicts']??0)+1; return; }
         if (!isset($this->activeTables()[$table]) || !isset($this->columns[$table])) return;
         $cfg = $this->activeTables()[$table];
         $pk = $cfg['pk'] ?? 'id';

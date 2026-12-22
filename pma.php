@@ -4,6 +4,7 @@ geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/PmaFase0.php';
 require_once __DIR__ . '/classes/PmaFase1.php';
+require_once __DIR__ . '/classes/PmaFase2.php';
 User::requirePmaAccess();
 
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
@@ -35,7 +36,7 @@ if (empty($_SESSION['csrf_token'])) {
 }
 $csrfToken = $_SESSION['csrf_token'];
 
-try { PmaFase1::ensureSchema($pdo); } catch (Throwable $e) { error_log('PMA Fase0 schema: '.$e->getMessage()); http_response_code(500); exit('Errore database PMA: nessuna lettura o scrittura eseguita.'); }
+try { PmaFase1::ensureSchema($pdo); PmaFase2::ensureSchema($pdo); } catch (Throwable $e) { error_log('PMA Fase0 schema: '.$e->getMessage()); http_response_code(500); exit('Errore database PMA: nessuna lettura o scrittura eseguita.'); }
 $eventRow = PmaFase0::event($pdo, $eventId, false);
 if (!$eventRow) {
     unset($_SESSION['active_event_id'], $_SESSION['active_event_name'], $_SESSION['is_pma_active']);
@@ -71,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $postAction = $_POST['action'] ?? '';
         $requestId = PmaFase0::validRequestId($_POST['client_request_id'] ?? '');
         try {
-            if (strpos($postAction,'pma1_')===0) {
+            if (strpos($postAction,'pma2_')===0) { include __DIR__ . '/pma_fase2_actions.php'; } elseif (strpos($postAction,'pma1_')===0) {
                 include __DIR__ . '/pma_fase1_actions.php';
             } elseif ($postAction === 'accettazione_gate') {
                 if (!PmaFase0::canGate()) throw new RuntimeException('Accesso negato al gate PMA.');
@@ -953,6 +954,7 @@ function formatStatoPaziente($stato) {
                     <?php if ($canExport): ?><a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>" target="_blank" rel="noopener" data-no-loading class="btn btn-small btn-success">Anteprima Scheda PDF</a> <a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>&download=1" download data-no-loading class="btn btn-small btn-success">Scarica Scheda PDF</a><?php endif; ?>
                 </div>
 
+                <?php $volList=$eventVolunteers; $mediciList=array_values(array_filter($eventVolunteers,static function($v){return stripos((string)($v['qualifica']??$v['ruolo']??''),'medic')!==false;})); if(!$mediciList)$mediciList=$eventVolunteers; $infermieriList=$eventVolunteers; $canClinicalRead=PmaFase0::canClinicalRead(); $pma2=[]; if($canClinicalRead){try{$pma2=PmaFase2::patientBundle($pdo,(int)$selectedPaziente['id'],$eventId);}catch(Throwable $ex){error_log('PMA Fase2 bundle: '.$ex->getMessage());}} include __DIR__ . '/pma_fase2_ui.php'; ?>
                 <div class="pma1-risk" role="status"><span>Triage <?= htmlspecialchars($selectedPaziente['codice_triage_attuale']) ?></span><span>Allergie: <?= htmlspecialchars(trim((string)($selectedPaziente['allergie']??''))?:'NON REGISTRATE - verificare') ?></span><span>Contaminazione: <?= !empty($selectedPaziente['is_contaminato'])?(empty($selectedPaziente['is_decontaminato'])?'CONTAMINATO':'Decontaminato'):'No' ?></span><span>Coda: <?= htmlspecialchars($selectedPaziente['pma_queue_status']??'') ?></span><span>Postazione: <?php $pl='Non assegnata';foreach($pma1['positions'] as $pp){if((int)($pp['paziente_id']??0)===(int)$selectedPaziente['id']){$pl=$pp['area_nome'].' / '.$pp['codice'];break;}}echo htmlspecialchars($pl); ?></span></div>
                 <?php if(!$isClosed && $canModify): ?><div class="card-panel" style="margin-bottom:15px"><h3>Postazione, coda ed équipe</h3>
                 <form method="POST" class="form-grid"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>"><input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>"><input type="hidden" name="action" value="pma1_assign_patient"><input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
