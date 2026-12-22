@@ -81,6 +81,15 @@
     show(120);
     setTimeout(hide,15000);
   },true);
+
+  // Stato connessione: avviso visibile solo offline, nessun dato operativo.
+  var connection=document.createElement('div');
+  connection.className='pwa-connection';connection.setAttribute('role','status');connection.setAttribute('aria-live','polite');connection.hidden=true;
+  connection.textContent='Connessione non disponibile. I dati operativi non sono salvati sul dispositivo.';
+  function mountConnection(){if(document.body&&!connection.isConnected)document.body.appendChild(connection);}
+  function updateConnection(){mountConnection();connection.hidden=navigator.onLine;}
+  if(document.body)updateConnection();else document.addEventListener('DOMContentLoaded',updateConnection,{once:true});
+  window.addEventListener('online',updateConnection);window.addEventListener('offline',updateConnection);
   // Install prompt non invasivo.
   var deferred=null;
   var standalone=window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;

@@ -4,8 +4,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="GEEM Hub">
   <link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
-  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa2">
-  <script defer src="assets/pwa/pwa.js?v=20261222pwa2" data-app-name="GEEM Hub"></script>
+  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa3">
+  <script defer src="assets/pwa/pwa.js?v=20261222pwa3" data-app-name="GEEM Hub"></script>
 <?php
 require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/User.php';
@@ -36,6 +36,7 @@ $currentTenantId = Tenant::getCurrentId();
 <link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
 <script>document.body.classList.add(<?= json_encode(Tenant::themeClass()) ?>);</script>
 <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261218switchermobile1">
+<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica1">
 <div class="navbar-container">
     <nav class="app-navbar-island" aria-label="Menu principale">
         <div class="nav-brand">
@@ -105,6 +106,13 @@ $currentTenantId = Tenant::getCurrentId();
             </button>
         </div>
     </nav>
+    <?php if (!empty($_SESSION['active_event_id'])): ?>
+    <a class="active-event-bar" href="evento_dashboard.php" aria-label="Evento attivo: <?= htmlspecialchars($_SESSION['active_event_name'] ?? 'Evento operativo') ?>. Apri dashboard evento">
+        <span class="active-event-label">Evento attivo</span>
+        <span class="active-event-name"><?= htmlspecialchars($_SESSION['active_event_name'] ?? 'Evento operativo') ?></span>
+        <span class="active-event-open">Apri evento →</span>
+    </a>
+    <?php endif; ?>
 </div>
 
 

@@ -170,8 +170,8 @@ $title = 'Login';
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="GEEM Hub">
   <link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
-  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa2">
-  <script defer src="assets/pwa/pwa.js?v=20261222pwa2" data-app-name="GEEM Hub"></script>
+  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa3">
+  <script defer src="assets/pwa/pwa.js?v=20261222pwa3" data-app-name="GEEM Hub"></script>
 
   <title><?= e($title) ?> • GEEM Hub</title>
   <link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
@@ -369,6 +369,7 @@ $title = 'Login';
     /* Accessibilità */
     .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
   </style>
+<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica1">
 </head>
 <body class="<?= e(OrganizationType::cssClass($selectedType)) ?>">
 

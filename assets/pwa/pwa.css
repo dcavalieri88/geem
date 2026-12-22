@@ -8,3 +8,20 @@
 .pwa-offline{min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;text-align:center;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#222}.pwa-offline img{border-radius:24px}.pwa-offline p{max-width:520px;color:#555;line-height:1.5}.pwa-offline button{min-height:48px;border:0;border-radius:12px;padding:12px 20px;background:#b2040f;color:#fff;font:700 1rem system-ui;cursor:pointer}
 @media (max-width:560px){.pwa-install{left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));justify-content:space-between}.pwa-loading img{width:72px;height:72px}}
 @media (prefers-reduced-motion:reduce){.pwa-loading{transition:none}.pwa-spinner{animation:none;border-top-color:#f0c9cc;border-right-color:#b2040f}}
+
+/* Grafica generale 2026-12-22: overlay/installazione coerenti e accessibili. */
+.pwa-install{border:1px solid #94a3b8;border-left:7px solid #b2040f;border-radius:16px;background:rgba(255,255,255,.98);color:#172033;box-shadow:0 18px 48px rgba(15,23,42,.28);font-size:15px}
+.pwa-install button{min-height:44px;border-radius:11px;font-weight:800}
+.pwa-install .pwa-install-go{background:#b2040f;color:#fff;border:1px solid #7f1d1d}
+.pwa-install .pwa-install-close{background:#eef2f7;color:#172033;border:1px solid #94a3b8;min-width:44px}
+.pwa-install button:focus-visible,.pwa-offline button:focus-visible{outline:3px solid #005fcc!important;outline-offset:2px}
+.pwa-loading{background:rgba(248,250,252,.97);color:#172033;backdrop-filter:blur(8px)}
+.pwa-loading-card{padding:28px;border:1px solid #c3cedb;border-top:7px solid #b2040f;border-radius:22px;background:#fff;box-shadow:0 22px 60px rgba(15,23,42,.18)}
+.pwa-loading span{color:#52657d;font-weight:650}
+.pwa-spinner{border-color:#fecdd3;border-top-color:#b2040f}
+.pwa-offline{background:linear-gradient(180deg,#fff,#eef2f6);color:#172033}
+.pwa-offline p{color:#52657d}
+.pwa-offline button{background:#b2040f;border:1px solid #7f1d1d;border-radius:12px}
+.pwa-connection{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));z-index:3200;max-width:min(92vw,430px);padding:12px 15px;border:2px solid #fbbf24;border-left:8px solid #b45309;border-radius:14px;background:#451a03;color:#fff7e6;box-shadow:0 16px 42px rgba(15,23,42,.32);font:750 15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.pwa-connection[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.pwa-loading{transition:none}.pwa-spinner{animation:none}}

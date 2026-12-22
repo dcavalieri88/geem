@@ -401,8 +401,10 @@ foreach ($pazienti as $p) {
             updateClock();
         });
     </script>
+<link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
+<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica1">
 </head>
-<body>
+<body class="<?= htmlspecialchars(Tenant::themeClass()) ?>">
 
     <?php if ($hasActiveP1): ?>
         <div class="alert-banner">Allarme Attivo: Presenza di Pazienti in Codice Rosso (P1) nel PMA</div>

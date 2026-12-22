@@ -131,7 +131,7 @@ $linkWhatsApp = $numeroSalaOperativa !== '' ? 'https://wa.me/' . ltrim($numeroSa
 <html lang="it">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Scheda Lavoro Operatore</title>
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
@@ -190,6 +190,7 @@ $linkWhatsApp = $numeroSalaOperativa !== '' ? 'https://wa.me/' . ltrim($numeroSa
         .status-warning { background: #fef3c7; color: #b45309; }
         .section-divider { border-top: 1px solid #cbd5e1; margin: 12px 0; padding-top: 8px; }
     </style>
+<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica1">
 </head>
 <body>
 
