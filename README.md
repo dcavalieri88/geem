@@ -13,6 +13,7 @@ installazione e selezionare il Comitato su cui operare.
 - Magazzino, seriali, DDT, rientri, manutenzioni e rettifiche.
 - Censimento popolazione e strutture di accoglienza.
 - Posto Medico Avanzato (PMA), diario clinico e prescrizioni.
+- PMA Fase 3: evacuazioni append-only, handover SBAR/radio, logistica con ledger, registro comunicazioni, moduli cartacei numerati con QR non sensibile e trascrizione differita verificata. Nessuna cache browser di dati clinici: offline si usa il pacchetto cartaceo.
 - Rendicontazione ordinaria ed eventi, donazioni, budget, allegati privati,
   grafici ed esportazioni CSV/PDF.
 - Identita Comitato: loghi caricati dall'admin locale, intestazione fiscale e

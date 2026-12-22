@@ -1000,3 +1000,124 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   finished_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- PMA Fase 3: evacuazione, handover SBAR, logistica, comunicazioni,
+-- moduli cartacei e trascrizioni (append-only; migrazione runtime idempotente).
+CREATE TABLE IF NOT EXISTS pma_evacuazioni (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            evacuazione_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            paziente_id INT NOT NULL,
+            stato VARCHAR(30) NOT NULL DEFAULT 'RICHIESTA',
+            priorita VARCHAR(10) NOT NULL DEFAULT 'ALTRA',
+            destinazione_richiesta VARCHAR(255) NULL, destinazione_assegnata VARCHAR(255) NULL,
+            destinazione_tipo VARCHAR(30) NULL, destinazione_contatto VARCHAR(180) NULL,
+            accettazione_stato VARCHAR(20) NOT NULL DEFAULT 'NON_RICHIESTA',
+            accettazione_by VARCHAR(180) NULL, accettazione_at DATETIME NULL, accettazione_note TEXT NULL,
+            mezzo_id INT NULL, mezzo_testo VARCHAR(180) NULL, mezzo_targa VARCHAR(30) NULL,
+            equipaggio_testo VARCHAR(500) NULL,
+            responsabile_volunteer_id INT NULL, responsabile_nome VARCHAR(150) NULL,
+            accompagnatore_presente TINYINT(1) NOT NULL DEFAULT 0, accompagnatore_testo VARCHAR(255) NULL,
+            documenti_presenti TINYINT(1) NULL, documenti_note TEXT NULL,
+            effetti_presenti TINYINT(1) NULL, effetti_note TEXT NULL,
+            ossigeno_necessario TINYINT(1) NOT NULL DEFAULT 0, ossigeno_dettagli VARCHAR(500) NULL,
+            monitor_necessario TINYINT(1) NOT NULL DEFAULT 0, monitor_dettagli VARCHAR(500) NULL,
+            richiesta_at DATETIME NULL, pronto_at DATETIME NULL, mezzo_arrivo_at DATETIME NULL,
+            carico_at DATETIME NULL, partenza_at DATETIME NULL, arrivo_at DATETIME NULL,
+            consegna_at DATETIME NULL,
+            ritardo_motivo TEXT NULL, note TEXT NULL, motivo_transizione TEXT NULL,UNIQUE KEY uq_pma_evac_uuid (sync_uuid), UNIQUE KEY uq_pma_evac_request (client_request_id), INDEX idx_pma_evac_evento (event_id, recorded_at), INDEX idx_pma_evac_tenant (comitato_id, event_id), INDEX idx_pma_evac_uuid (evacuazione_uuid, id),
+                INDEX idx_pma_evac_paziente (paziente_id, id),
+                INDEX idx_pma_evac_stato (event_id, stato)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_handover (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            handover_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            paziente_id INT NOT NULL, evacuazione_uuid CHAR(36) NULL,
+            sbar_s TEXT NULL, sbar_b TEXT NULL, sbar_a TEXT NULL, sbar_r TEXT NULL,
+            rischi TEXT NULL,
+            ricevente_nome VARCHAR(180) NULL, ricevente_ruolo VARCHAR(100) NULL, ricevente_ente VARCHAR(255) NULL,
+            canale VARCHAR(20) NOT NULL DEFAULT 'DIRETTA',
+            handover_at DATETIME NULL,
+            conferma_stato VARCHAR(20) NOT NULL DEFAULT 'IN_ATTESA',
+            conferma_by VARCHAR(180) NULL, conferma_at DATETIME NULL,
+            copia_breve TEXT NULL, note TEXT NULL,UNIQUE KEY uq_pma_hand_uuid (sync_uuid), UNIQUE KEY uq_pma_hand_request (client_request_id), INDEX idx_pma_hand_evento (event_id, recorded_at), INDEX idx_pma_hand_tenant (comitato_id, event_id), INDEX idx_pma_hand_uuid (handover_uuid, id),
+                INDEX idx_pma_hand_paziente (paziente_id, id),
+                INDEX idx_pma_hand_evac (evacuazione_uuid)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_logistica_items (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            item_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            categoria VARCHAR(30) NOT NULL, codice VARCHAR(60) NOT NULL, nome VARCHAR(255) NOT NULL,
+            unita VARCHAR(30) NOT NULL DEFAULT 'unita',
+            soglia_minima DECIMAL(12,3) NULL,
+            lotto VARCHAR(80) NULL, scadenza DATE NULL, numero_seriale VARCHAR(120) NULL,
+            fonte VARCHAR(40) NOT NULL DEFAULT 'DOTAZIONE_PMA', fonte_dettaglio VARCHAR(500) NULL,
+            area_id BIGINT UNSIGNED NULL, postazione_id BIGINT UNSIGNED NULL,
+            stato VARCHAR(20) NOT NULL DEFAULT 'DISPONIBILE',
+            note TEXT NULL,UNIQUE KEY uq_pma_log_item_uuid (sync_uuid), UNIQUE KEY uq_pma_log_item_request (client_request_id), INDEX idx_pma_log_item_evento (event_id, recorded_at), INDEX idx_pma_log_item_tenant (comitato_id, event_id), INDEX idx_pma_log_item_uuid (item_uuid, id),
+                INDEX idx_pma_log_item_codice (event_id, codice),
+                INDEX idx_pma_log_item_stato (event_id, stato)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_logistica_movimenti (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            item_uuid CHAR(36) NOT NULL, item_id BIGINT UNSIGNED NULL,
+            tipo VARCHAR(30) NOT NULL,
+            quantita DECIMAL(12,3) NOT NULL, delta DECIMAL(12,3) NOT NULL,
+            saldo_prima DECIMAL(12,3) NOT NULL, saldo_dopo DECIMAL(12,3) NOT NULL,
+            area_id BIGINT UNSIGNED NULL, postazione_id BIGINT UNSIGNED NULL,
+            lotto VARCHAR(80) NULL, scadenza DATE NULL,
+            documento_ref VARCHAR(180) NULL, motivo TEXT NULL, note TEXT NULL,UNIQUE KEY uq_pma_log_mov_uuid (sync_uuid), UNIQUE KEY uq_pma_log_mov_request (client_request_id), INDEX idx_pma_log_mov_evento (event_id, recorded_at), INDEX idx_pma_log_mov_tenant (comitato_id, event_id), INDEX idx_pma_log_mov_item (item_uuid, id),
+                INDEX idx_pma_log_mov_tipo (event_id, tipo)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_comunicazioni (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            comunicazione_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            paziente_id INT NULL, evacuazione_uuid CHAR(36) NULL,
+            canale VARCHAR(20) NOT NULL, direzione VARCHAR(20) NOT NULL DEFAULT 'IN_USCITA',
+            mittente VARCHAR(255) NULL, destinatario VARCHAR(255) NULL,
+            oggetto_tipo VARCHAR(30) NOT NULL DEFAULT 'ALTRO',
+            messaggio TEXT NULL, esito VARCHAR(255) NULL,
+            richiamata_at DATETIME NULL, richiamata_stato VARCHAR(20) NOT NULL DEFAULT 'NON_NECESSARIA',
+            template_key VARCHAR(60) NULL, note TEXT NULL,UNIQUE KEY uq_pma_com_uuid (sync_uuid), UNIQUE KEY uq_pma_com_request (client_request_id), INDEX idx_pma_com_evento (event_id, recorded_at), INDEX idx_pma_com_tenant (comitato_id, event_id), INDEX idx_pma_com_uuid (comunicazione_uuid, id),
+                INDEX idx_pma_com_paziente (paziente_id, id),
+                INDEX idx_pma_com_richiamata (event_id, richiamata_stato, richiamata_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_moduli_cartacei (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            modulo_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            codice VARCHAR(60) NOT NULL, tipo VARCHAR(30) NOT NULL,
+            paziente_id INT NULL,
+            stato VARCHAR(20) NOT NULL DEFAULT 'PREPARATO',
+            issued_to_testo VARCHAR(255) NULL, issued_to_volunteer_id INT NULL, issued_at DATETIME NULL,
+            returned_at DATETIME NULL,
+            transcribed_by_user_id INT NULL, transcribed_by_nome VARCHAR(150) NULL, transcribed_at DATETIME NULL,
+            verified_by_user_id INT NULL, verified_by_nome VARCHAR(150) NULL, verified_at DATETIME NULL,
+            clinical_at DATETIME NULL,
+            source VARCHAR(60) NOT NULL DEFAULT 'CARTACEO',
+            duplicate_note TEXT NULL, conflict_note TEXT NULL, note TEXT NULL,UNIQUE KEY uq_pma_mod_uuid (sync_uuid), UNIQUE KEY uq_pma_mod_request (client_request_id), INDEX idx_pma_mod_evento (event_id, recorded_at), INDEX idx_pma_mod_tenant (comitato_id, event_id), INDEX idx_pma_mod_uuid (modulo_uuid, id),
+                INDEX idx_pma_mod_codice (event_id, codice),
+                INDEX idx_pma_mod_paziente (paziente_id, id),
+                INDEX idx_pma_mod_stato (event_id, stato)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_trascrizioni_cartacee (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            trascrizione_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            modulo_uuid CHAR(36) NULL, codice_modulo VARCHAR(60) NULL,
+            paziente_id INT NOT NULL, tipo_dato VARCHAR(30) NOT NULL,
+            clinical_at DATETIME NOT NULL, inserted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            contenuto TEXT NOT NULL, contenuto_hash CHAR(64) NOT NULL,
+            trascrittore_user_id INT NULL, trascrittore_nome VARCHAR(150) NULL, trascrittore_username VARCHAR(120) NULL,
+            verificatore_user_id INT NULL, verificatore_nome VARCHAR(150) NULL, verificatore_username VARCHAR(120) NULL,
+            stato VARCHAR(20) NOT NULL DEFAULT 'DA_VERIFICARE',
+            duplicato_di_uuid CHAR(36) NULL, conflitto_note TEXT NULL, verifica_note TEXT NULL,
+            diario_id BIGINT UNSIGNED NULL,UNIQUE KEY uq_pma_trascr_uuid (sync_uuid), UNIQUE KEY uq_pma_trascr_request (client_request_id), INDEX idx_pma_trascr_evento (event_id, recorded_at), INDEX idx_pma_trascr_tenant (comitato_id, event_id), INDEX idx_pma_trascr_uuid (trascrizione_uuid, id),
+                INDEX idx_pma_trascr_paziente (paziente_id, clinical_at),
+                INDEX idx_pma_trascr_modulo (modulo_uuid, tipo_dato, clinical_at),
+                INDEX idx_pma_trascr_hash (contenuto_hash),
+                INDEX idx_pma_trascr_stato (event_id, stato)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

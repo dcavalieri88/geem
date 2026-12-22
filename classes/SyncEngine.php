@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/PmaFase1.php';
 require_once __DIR__ . '/PmaFase2.php';
+require_once __DIR__ . '/PmaFase3.php';
 require_once __DIR__ . '/OrganizationType.php';
 
 class SyncEngine
@@ -92,6 +93,13 @@ class SyncEngine
             'pma_familiari' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
             'pma_consensi' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['sanitario_volunteer_id','medico_volunteer_id','testimone_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
             'pma_farmaci_movimenti' => ['tenant'=>true,'refs'=>['event_id'=>'events','stock_id'=>'pma_farmaci_stock','catalogo_id'=>'pma_farmaci_catalogo','paziente_id'=>'pma_pazienti','prescrizione_id'=>'pma_prescrizioni','somministrazione_id'=>'pma_somministrazioni'],'vol_refs'=>['sanitario_volunteer_id','testimone_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_logistica_items' => ['tenant'=>true,'refs'=>['event_id'=>'events','area_id'=>'pma_aree','postazione_id'=>'pma_postazioni'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_logistica_movimenti' => ['tenant'=>true,'refs'=>['event_id'=>'events','item_id'=>'pma_logistica_items','area_id'=>'pma_aree','postazione_id'=>'pma_postazioni'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_evacuazioni' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti','mezzo_id'=>'mezzi'],'vol_refs'=>['responsabile_volunteer_id'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_handover' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_comunicazioni' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_moduli_cartacei' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['issued_to_volunteer_id'],'user_refs'=>['operatore_user_id','transcribed_by_user_id','verified_by_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_trascrizioni_cartacee' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti','diario_id'=>'pma_diario_clinico'],'user_refs'=>['operatore_user_id','trascrittore_user_id','verificatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
             'articoli_seriali' => ['refs' => ['articolo_id' => 'articoli'],
                 'scope' => 'JOIN articoli a ON a.id = t.articolo_id AND a.comitato_id = ?',
                 'natural' => [['codice_barre_seriale'], ['articolo_id', 'numero_seriale']]],
@@ -153,7 +161,7 @@ class SyncEngine
         $this->tenantId = $tenantId;
         $this->privateDir = rtrim($privateDir, '/');
         if ($app === 'geemt' && $tenantId !== null) { try { OrganizationType::ensureSchema(); $st=$this->pdo->prepare('SELECT tipo_organizzazione FROM comitati WHERE id=?'); $st->execute([$tenantId]); $this->pmaAllowed=OrganizationType::pmaAllowed((string)($st->fetchColumn() ?: OrganizationType::CROCE_ROSSA)); } catch (Throwable $e) { $this->pmaAllowed=false; } }
-        try{PmaFase2::ensureSchema($this->pdo);}catch(Throwable $e){} $this->loadColumns();
+        try{PmaFase2::ensureSchema($this->pdo); PmaFase3::ensureSchema($this->pdo);}catch(Throwable $e){error_log('Sync schema Fase3: '.$e->getMessage());} $this->loadColumns();
         $this->loadUsers();
     }
 
@@ -393,7 +401,7 @@ class SyncEngine
     // ---------- SCHEMA SYNC ----------
     public function ensureSchema(): void
     {
-        PmaFase1::ensureSchema($this->pdo);
+        PmaFase1::ensureSchema($this->pdo); try{PmaFase2::ensureSchema($this->pdo); PmaFase3::ensureSchema($this->pdo);}catch(Throwable $e){error_log('Sync ensure Fase3: '.$e->getMessage());}
         $this->loadColumns();
         foreach ($this->activeTables() as $table => $cfg) {
             if (isset($this->columns[$table]) && !$this->hasSyncUuid($table)) {

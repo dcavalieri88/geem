@@ -5,6 +5,9 @@ require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/PmaFase0.php';
 require_once __DIR__ . '/classes/PmaFase1.php';
 require_once __DIR__ . '/classes/PmaFase2.php';
+require_once __DIR__ . '/classes/PmaFase3.php';
+require_once __DIR__ . '/pma_fase3_pdf.php';
+require_once __DIR__ . '/pma_fase3_paper_pdf.php';
 require_once __DIR__ . '/pma_fase2_pdf.php';
 User::requirePmaAccess();
 require_once __DIR__ . '/classes/Tenant.php';
@@ -36,11 +39,27 @@ $eventId = (int)$_SESSION['active_event_id'];
 $type = $_GET['type'] ?? 'registro';
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
-try { PmaFase1::ensureSchema($pdo); PmaFase2::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database PMA.'); }
+try { PmaFase1::ensureSchema($pdo); PmaFase2::ensureSchema($pdo); PmaFase3::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database PMA.'); }
 $event = PmaFase0::event($pdo,$eventId,false);
 if (!$event) { unset($_SESSION['active_event_id'],$_SESSION['active_event_name'],$_SESSION['is_pma_active']); http_response_code(403); exit('Evento PMA non disponibile nel contesto corrente.'); }
 User::audit('pma_export_pdf','pma',$id ?: $eventId,'tipo='.$type);
 
+
+
+if ($type === 'cartaceo_emergenza' || $type === 'moduli_numerati') {
+    if (!PmaFase0::canClinicalRead()) { http_response_code(403); exit('Pacchetto cartaceo riservato a lettura clinica.'); }
+    $forms=[]; $register=[];
+    try { $pf=PmaFase3::paperForms($pdo,$eventId,null,false); $register=$pf['current'];
+        foreach ($register as $f) $forms[]=['codice'=>$f['codice'],'tipo'=>$f['tipo'],'payload'=>$f['qr_payload']??PmaFase3::qrPayload($f['codice']),'stato'=>$f['stato'],'assegnato_a'=>$f['issued_to_testo']??''];
+    } catch (Throwable $ex) { error_log('PMA Fase3 cartaceo: '.$ex->getMessage()); }
+    $ctx=['event_name'=>$event['nome']??'','event_code'=>'EV'.$eventId,'forms'=>$forms,'register'=>$register,
+        'include_instructions'=>true,'include_register'=>true];
+    if ($type==='cartaceo_emergenza' && !$forms) { $ctx['blank_count']=20; $ctx['blank_type']='SCHEDA_PAZIENTE'; $ctx['blank_prefix']='PMA'.$eventId.'-EMERG'; }
+    if ($type==='moduli_numerati' && !$forms) { $ctx['blank_count']=20; $ctx['blank_type']='GENERICO'; $ctx['blank_prefix']='PMA'.$eventId.'-MOD'; }
+    $pdf=pma3_paper_pdf_render($ctx);
+    $pdf->Output(($type==='cartaceo_emergenza'?'Pacchetto_emergenza_PMA_':'Moduli_numerati_PMA_').$eventId.'.pdf', ((($_GET['download']??'')==='1')?'D':'I'));
+    exit;
+}
 
 if ($type === 'comando') {
     $d=PmaFase1::dashboard($pdo,$eventId);$cfg=$d['config'];$showNames=PmaFase0::canSeeNamesOnMonitor();
@@ -57,6 +76,7 @@ if ($type === 'comando') {
     $html.='</table><h3>Équipe e turni</h3><table border="1" cellpadding="4" cellspacing="0" style="width:100%"><tr style="background-color:#f5f5f7"><th>Volontario</th><th>Funzione</th><th>Area</th><th>Turno</th><th>Stato</th><th>Carico</th></tr>';
     foreach($d['team'] as $t)$html.='<tr><td>'.h($showNames?$t['volunteer_nome']:'Operatore').'</td><td>'.h($t['funzione']).'</td><td>'.h($t['area_nome']??'Tutto PMA').'</td><td>'.h(($t['turno_inizio']??'-').' - '.($t['turno_fine']??'-')).'</td><td>'.h($t['stato']).'</td><td>'.(int)$t['carico'].'</td></tr>';
     $html.='</table>';if(PmaFase0::canClinicalRead() && !empty($cfg['note_comando']))$html.='<h3>Note comando</h3><p>'.h($cfg['note_comando']).'</p>';
+    try{$pma3d=PmaFase3::dashboard($pdo,$eventId,!$showNames); $html.=pma3_pdf_command_sections($pma3d,$showNames);}catch(Throwable $ex){error_log('PMA Fase3 comando PDF: '.$ex->getMessage());}
     $pdf->writeHTML($html,true,false,true,false,'');
     $pdf->Output('Comando_PMA_'.$eventId.'.pdf',((($_GET['download']??'')==='1')?'D':'I'));
     exit;
@@ -199,6 +219,7 @@ if ($type === 'paziente' && $id > 0) {
     }
 
     try{$pma2=PmaFase2::patientBundle($pdo,$id,$eventId); $html.=pma2_pdf_sections($pma2,$paziente,true);}catch(Throwable $ex){error_log('PMA Fase2 PDF: '.$ex->getMessage());}
+    try{$pma3b=PmaFase3::patientBundle($pdo,$id,$eventId); $html.=pma3_pdf_sections($pma3b,$paziente,true);}catch(Throwable $ex){error_log('PMA Fase3 PDF: '.$ex->getMessage());}
     $pdf->writeHTML($html, true, false, true, false, '');
     $pdf->Output('Scheda_Paziente_'.$paziente['codice_pma'].'.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
 
