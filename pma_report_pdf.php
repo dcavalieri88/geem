@@ -10,6 +10,10 @@ require_once __DIR__ . '/classes/GeemPdf.php';
 function h($val) {
     return htmlspecialchars((string)($val ?? ''));
 }
+function txt($val, $empty = 'Non registrato') {
+    $v = trim((string)($val ?? ''));
+    return $v === '' ? $empty : $v;
+}
 
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
     exit('Accesso non autorizzato.');
@@ -56,7 +60,6 @@ if ($type === 'paziente' && $id > 0) {
     $pdf->AddPage();
     $pdf->SetFont('helvetica', '', 9);
 
-    $p0Attivi=0;$deceduti=0; foreach($tutti as $pp){ if(($pp['codice_triage_attuale']??'')==='P0' && ($pp['stato_paziente']??'')!=='CHIUSO') $p0Attivi++; if(($pp['esito_uscita']??'')==='DECEDUTO') $deceduti++; }
     $html = '
     <p style="font-size:9.5pt; margin-bottom: 10px;">Evento: <strong>'.h($event['nome'] ?? '').'</strong> | Codice Paziente: <strong>'.h($paziente['codice_pma'] ?? '').'</strong> | Ingresso: '.h($paziente['ora_ingresso'] ?? '').'</p>
     
@@ -73,14 +76,15 @@ if ($type === 'paziente' && $id > 0) {
             <td><b>Mezzo Arrivo:</b> '.h($paziente['mezzo_arrivo'] ?? 'N.D.').'</td>
         </tr>
         <tr><td><b>Identità:</b> '.h($paziente['identita_stato'] ?? 'IGNOTA').' | <b>CF:</b> '.h($paziente['codice_fiscale'] ?? '-').'</td><td><b>Nascita:</b> '.h($paziente['data_nascita'] ?? '-').' | <b>Stato:</b> '.h($paziente['stato_paziente'] ?? '-').'</td></tr>
-        <tr><td colspan="2"><b>ALLERGIE:</b> '.h($paziente['allergie'] ?? 'Non registrate').'</td></tr>
-        <tr><td><b>Patologie croniche:</b> '.h($paziente['patologie_croniche'] ?? '-').'</td><td><b>Terapie in corso:</b> '.h($paziente['terapie_corso'] ?? '-').'</td></tr>
-        <tr><td><b>Sintomi:</b> '.h($paziente['sintomi'] ?? '-').'</td><td><b>Diagnosi:</b> '.h($paziente['diagnosi'] ?? '-').'</td></tr>
-        <tr><td colspan="2"><b>Trattamenti:</b> '.h($paziente['trattamenti'] ?? '-').'</td></tr>
+        <tr><td colspan="2"><b>ALLERGIE:</b> '.h(txt($paziente['allergie'] ?? null, 'NON REGISTRATE - verificare con paziente/equipe')).'</td></tr>
+        <tr><td><b>Patologie croniche:</b> '.h(txt($paziente['patologie_croniche'] ?? null)).'</td><td><b>Terapie in corso:</b> '.h(txt($paziente['terapie_corso'] ?? null, 'NON REGISTRATE - verificare')).'</td></tr>
+        <tr><td><b>Sintomi:</b> '.h(txt($paziente['sintomi'] ?? null)).'</td><td><b>Diagnosi:</b> '.h(txt($paziente['diagnosi'] ?? null)).'</td></tr>
+        <tr><td colspan="2"><b>Trattamenti:</b> '.h(txt($paziente['trattamenti'] ?? null)).'</td></tr>
         <tr><td><b>Peso/Altezza:</b> '.h($paziente['peso'] ?? '-').' kg / '.h($paziente['altezza'] ?? '-').' cm | <b>AVPU:</b> '.h($paziente['stato_coscienza_avpu'] ?? '-').'</td><td><b>Contaminato:</b> '.(!empty($paziente['is_contaminato'])?'SI':'NO').' | <b>Decontaminato:</b> '.(!empty($paziente['is_decontaminato'])?'SI':'NO').'</td></tr>
         <tr>
-            <td colspan="2"><b>Segni Particolari:</b> '.h($paziente['segni_particolari'] ?? 'Nessuno').'</td>
-        </tr>
+            <td colspan="2"><b>Segni Particolari:</b> '.h(txt($paziente['segni_particolari'] ?? null, 'Nessuno registrato')).'</td>
+        </tr>'.
+        (!empty($paziente['riaperta_at']) ? '<tr><td colspan="2"><b>Scheda riaperta:</b> '.h($paziente['riaperta_at']).' | <b>Motivo:</b> '.h(txt($paziente['riapertura_motivo'] ?? null)).' (chiusura precedente negli addendum)</td></tr>' : '') . '
     </table>
     <br>
     
@@ -90,7 +94,6 @@ if ($type === 'paziente' && $id > 0) {
             <th>Data/Ora</th>
             <th>Triage</th>
             <th>PA</th>
-            <th>FC</th>
             <th>FC/FR</th><th>SpO2 aria/O2</th><th>Temp/EtCO2/Glic/Dolore</th>
             <th>GCS</th>
             <th>Note Evoluzione</th>
@@ -139,8 +142,21 @@ if ($type === 'paziente' && $id > 0) {
     }
     $html .= '</table>';
 
-    if (!empty($addenda)) { $html .= '<h3>Addendum e correzioni</h3><ul>'; foreach($addenda as $ad){ $html .= '<li>'.h($ad['recorded_at'].' '.$ad['tipo'].' '.($ad['autore_nome']??'').' '.($ad['motivo']??'')).'</li>'; } $html .= '</ul>'; }
-    if (!empty($somministrazioni)) { $html .= '<h3>Storico somministrazioni append-only</h3><ul>'; foreach($somministrazioni as $sm){ $html .= '<li>'.h($sm['recorded_at'].' '.$sm['tipo'].'/'.$sm['stato'].' '.($sm['somministrata_da_nome']??'').' ora clinica '.($sm['data_ora_somministrazione']??'').' '.($sm['motivo_correzione']??'')).'</li>'; } $html .= '</ul>'; }
+    if (!empty($addenda)) { $html .= '<h3>Addendum e correzioni</h3><ul>'; foreach($addenda as $ad){
+        $payload = json_decode((string)($ad['payload_json'] ?? ''), true);
+        $extra = '';
+        if (is_array($payload)) {
+            if (!empty($payload['testo'])) $extra .= ' Testo: '.$payload['testo'];
+            if (!empty($payload['chiusura_precedente']) && is_array($payload['chiusura_precedente'])) {
+                $cp = $payload['chiusura_precedente'];
+                $extra .= ' Chiusura precedente: esito '.txt($cp['esito_uscita'] ?? null,'-').', destinazione '.txt($cp['ospedale_destinazione'] ?? null,'-').', vettore '.txt($cp['vettore_evacuazione'] ?? null,'-').', chiusa '.txt($cp['chiuso_at'] ?? null,'-').', note '.txt($cp['note_chiusura'] ?? null,'-').'.';
+            }
+            if (($ad['tipo'] ?? '') === 'CHIUSURA') $extra .= ' Esito '.txt($payload['esito'] ?? null,'-').', destinazione '.txt($payload['ospedale'] ?? null,'-').', vettore '.txt($payload['vettore'] ?? null,'-').'.';
+            if (($ad['tipo'] ?? '') === 'IDENTITA' && !empty($payload['prima'])) $extra .= ' Identita precedente: '.txt(($payload['prima']['cognome'] ?? '').' '.($payload['prima']['nome'] ?? ''),'-').' ('.txt($payload['prima']['identita_stato'] ?? null,'-').').';
+        }
+        $html .= '<li>'.h($ad['recorded_at'].' '.$ad['tipo'].' autore '.txt($ad['autore_nome'] ?? null,'-').' ('.txt($ad['autore_ruolo'] ?? null,'-').') motivo '.txt($ad['motivo'] ?? null,'-').$extra).'</li>';
+    } $html .= '</ul>'; }
+    if (!empty($somministrazioni)) { $html .= '<h3>Storico somministrazioni append-only</h3><ul>'; foreach($somministrazioni as $sm){ $html .= '<li>'.h($sm['recorded_at'].' '.$sm['tipo'].'/'.$sm['stato'].' somministrato da '.txt($sm['somministrata_da_nome'] ?? null,'-').' dose '.txt($sm['dose_snapshot'] ?? null,'-').' via '.txt($sm['via_snapshot'] ?? null,'-').' ora clinica '.txt($sm['data_ora_somministrazione'] ?? null,'-').' registrato da '.txt($sm['registrato_da_nome'] ?? null,'-').' '.txt($sm['motivo_correzione'] ?? null,'')).'</li>'; } $html .= '</ul>'; }
     $html .= '<p>Firma medico/responsabile: ______________________ &nbsp; Firma ricevente handover: ______________________</p>';
     if (($paziente['stato_paziente'] ?? '') === 'CHIUSO') {
         $html .= '<br><br>
@@ -149,7 +165,7 @@ if ($type === 'paziente' && $id > 0) {
             <b>Esito:</b> '.h(str_replace('_', ' ', $paziente['esito_uscita'] ?? '')).'<br>
             <b>Ospedale:</b> '.h($paziente['ospedale_destinazione'] ?? '-').'<br>
             <b>Vettore:</b> '.h($paziente['vettore_evacuazione'] ?? '-').'<br>
-            <b>Ora uscita:</b> '.h($paziente['ora_evacuazione'] ?? '-').'<br><b>Colore uscita:</b> '.h($paziente['codice_colore_uscita'] ?? '-').'<br><b>Codice Colore Missione:</b> '.h($paziente['codice_colore_missione'] ?? '-').'<br>
+            <b>Ora uscita:</b> '.h(txt($paziente['ora_evacuazione'] ?? null,'-')).' | <b>Scheda chiusa:</b> '.h(txt($paziente['chiuso_at'] ?? null,'-')).'<br><b>Colore uscita:</b> '.h($paziente['codice_colore_uscita'] ?? '-').'<br><b>Codice Colore Missione:</b> '.h($paziente['codice_colore_missione'] ?? '-').'<br>
             <b>Codice Assegnazione:</b> '.h($paziente['codice_assegnazione'] ?? '-').'<br>
             <b>Scheda AREU:</b> '.h($paziente['codice_scheda_areu'] ?? '-').'<br>
             <b>Note:</b> '.h($paziente['note_chiusura'] ?? '-') .'
@@ -164,6 +180,11 @@ if ($type === 'paziente' && $id > 0) {
     $stAll = $pdo->prepare("SELECT * FROM pma_pazienti WHERE event_id = ? ORDER BY id ASC");
     $stAll->execute([$eventId]);
     $tutti = $stAll->fetchAll(PDO::FETCH_ASSOC);
+    $p0Attivi=0; $deceduti=0;
+    foreach ($tutti as $pp) {
+        if (($pp['codice_triage_attuale'] ?? '') === 'P0' && ($pp['stato_paziente'] ?? '') !== 'CHIUSO') $p0Attivi++;
+        if (($pp['stato_paziente'] ?? '') === 'CHIUSO' && ($pp['esito_uscita'] ?? '') === 'DECEDUTO') $deceduti++;
+    }
 
     $pdf = new GeemPdf('L', 'Registro Generale PMA', [
         'titolo_intestazione' => 'Registro Generale Passaggio Pazienti PMA',
@@ -197,7 +218,7 @@ if ($type === 'paziente' && $id > 0) {
             <td>'.h($p['codice_triage_ingresso']).'</td>
             <td><b>'.h($p['codice_triage_attuale']).'</b></td>
             <td>'.h($p['stato_paziente']).'</td>
-            <td>'.h($p['ospedale_destinazione'] ? $p['ospedale_destinazione'].' ('.$p['vettore_evacuazione'].')' : ($p['esito_uscita'] ?? '-')).'</td>
+            <td>'.h(trim(txt($p['esito_uscita'] ?? null,'-') . ($p['ospedale_destinazione'] ? ' - '.$p['ospedale_destinazione'].' ('.txt($p['vettore_evacuazione'] ?? null,'-').')' : ''))).'</td>
         </tr>';
     }
     $html .= '</table>';

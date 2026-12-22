@@ -21,6 +21,8 @@ class PmaFase0
     public static function canCorrectIdentity(): bool { return self::canClinicalRead(); }
     public static function canExport(): bool { return self::canClinicalRead(); }
     public static function canSeeNamesOnMonitor(): bool { return self::isManager(); }
+    // Su scheda chiusa identita/addendum sono correzioni storiche: solo responsabile/admin.
+    public static function canModifyClosedRecord(): bool { return self::isManager(); }
 
     private static function columnExists(PDO $pdo, string $table, string $column): bool {
         $st = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?");
@@ -48,7 +50,38 @@ class PmaFase0
         }
     }
 
+    private static bool $schemaChecked = false;
+
     public static function ensureSchema(PDO $pdo): void
+    {
+        // Fast path: migrazione v2 gia' applicata, nessuna DDL ne' backfill a ogni lettura.
+        if (self::$schemaChecked) return;
+        if (self::tableExists($pdo, 'pma_schema_migrations')) {
+            $st = $pdo->prepare("SELECT COUNT(*) FROM pma_schema_migrations WHERE migration_key='pma_fase0_v2'");
+            $st->execute();
+            if ((int)$st->fetchColumn() === 1) { self::$schemaChecked = true; return; }
+        }
+        $lock = $pdo->query("SELECT GET_LOCK('pma_fase0_schema', 10)")->fetchColumn();
+        if ((int)$lock !== 1) throw new RuntimeException('Migrazione PMA in corso su altra richiesta.');
+        try {
+            if (self::tableExists($pdo, 'pma_schema_migrations')) {
+                $st = $pdo->prepare("SELECT COUNT(*) FROM pma_schema_migrations WHERE migration_key='pma_fase0_v2'");
+                $st->execute();
+                if ((int)$st->fetchColumn() === 1) { self::$schemaChecked = true; return; }
+            }
+            self::ensureSchemaLocked($pdo);
+            $pdo->exec("CREATE TABLE IF NOT EXISTS pma_schema_migrations (
+                migration_key VARCHAR(60) PRIMARY KEY,
+                applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            $pdo->exec("INSERT IGNORE INTO pma_schema_migrations (migration_key) VALUES ('pma_fase0_v2')");
+            self::$schemaChecked = true;
+        } finally {
+            $pdo->query("SELECT RELEASE_LOCK('pma_fase0_schema')");
+        }
+    }
+
+    private static function ensureSchemaLocked(PDO $pdo): void
     {
         // Tabelle base: stessa definizione storica, poi espansione idempotente.
         $pdo->exec("CREATE TABLE IF NOT EXISTS pma_pazienti (
@@ -168,9 +201,36 @@ class PmaFase0
 
         // Backfill non distruttivi.
         if (self::isHub() && self::columnExists($pdo, 'events', 'comitato_id')) {
-            $pdo->exec("UPDATE pma_pazienti p JOIN events e ON e.id=p.event_id SET p.comitato_id=e.comitato_id WHERE p.comitato_id IS NULL");
+            // L'evento e' autoritativo per il tenant del paziente.
+            $pdo->exec("UPDATE pma_pazienti p JOIN events e ON e.id=p.event_id SET p.comitato_id=e.comitato_id WHERE p.comitato_id IS NULL OR p.comitato_id<>e.comitato_id");
         }
-        $pdo->exec("UPDATE pma_pazienti SET identita_stato=CASE WHEN LOWER(TRIM(cognome)) IN ('','ignoto') AND LOWER(TRIM(nome)) IN ('','ignoto') THEN 'IGNOTA' ELSE 'NOTA' END WHERE identita_stato IS NULL OR identita_stato=''");
+        // Legacy: il default 'IGNOTA' marcava anche pazienti noti. Correzione una tantum
+        // (marker v2), senza sovrascrivere correzioni identita' gia' tracciate in addendum.
+        $pdo->exec("UPDATE pma_pazienti p SET identita_stato='NOTA'
+            WHERE (identita_stato IS NULL OR identita_stato='' OR identita_stato='IGNOTA')
+              AND NOT (LOWER(TRIM(COALESCE(cognome,''))) IN ('','ignoto') AND LOWER(TRIM(COALESCE(nome,''))) IN ('','ignoto'))
+              AND NOT EXISTS (SELECT 1 FROM pma_addenda a WHERE a.paziente_id=p.id AND a.tipo='IDENTITA')");
+        $pdo->exec("UPDATE pma_pazienti SET identita_stato='IGNOTA'
+            WHERE (identita_stato IS NULL OR identita_stato='')
+              AND LOWER(TRIM(COALESCE(cognome,''))) IN ('','ignoto') AND LOWER(TRIM(COALESCE(nome,''))) IN ('','ignoto')");
+        // Ora diario legacy/sincronizzata: recorded_at allineato a created_at se assente.
+        $pdo->exec("UPDATE pma_diario_clinico SET recorded_at=created_at WHERE recorded_at IS NULL AND created_at IS NOT NULL");
+        // Attivazione PMA autoritativa da is_pma_active. Backfill legacy sicuro, una tantum:
+        // solo eventi con pazienti PMA reali o flag legacy pma_attivo=1; mai Protezione Civile.
+        // Un evento emergenza senza pazienti e senza flag NON viene attivato dal tipo.
+        if (self::columnExists($pdo, 'events', 'is_pma_active')) {
+            $legacyFlag = self::columnExists($pdo, 'events', 'pma_attivo') ? " OR COALESCE(e.pma_attivo,0)=1" : "";
+            if (self::isHub() && self::columnExists($pdo, 'comitati', 'tipo_organizzazione')) {
+                $pdo->exec("UPDATE events e JOIN comitati c ON c.id=e.comitato_id SET e.is_pma_active=1
+                    WHERE COALESCE(e.is_pma_active,0)=0
+                      AND COALESCE(c.tipo_organizzazione,'CROCE_ROSSA')<>'PROTEZIONE_CIVILE'
+                      AND (EXISTS (SELECT 1 FROM pma_pazienti p WHERE p.event_id=e.id)$legacyFlag)");
+            } else {
+                $pdo->exec("UPDATE events e SET e.is_pma_active=1
+                    WHERE COALESCE(e.is_pma_active,0)=0
+                      AND (EXISTS (SELECT 1 FROM pma_pazienti p WHERE p.event_id=e.id)$legacyFlag)");
+            }
+        }
         $pdo->exec("UPDATE pma_pazienti SET chiuso_at=ora_evacuazione WHERE stato_paziente='CHIUSO' AND chiuso_at IS NULL");
         $pdo->exec("UPDATE pma_pazienti SET created_at=ora_ingresso WHERE created_at IS NULL");
         if (self::tableExists($pdo, 'volunteers')) {
@@ -212,10 +272,11 @@ class PmaFase0
         $event = $st->fetch(PDO::FETCH_ASSOC);
         if (!$event) return null;
         if (!empty($event['archived_at'])) return null;
-        $pmaActive = !empty($event['is_pma_active']) || !empty($event['pma_attivo']);
-        // Compatibilita' storica: eventi emergenza/CRI/esercitazione mostravano la card.
-        $type = strtoupper((string)($event['tipo_evento'] ?? ''));
-        if (!$pmaActive && (strpos($type,'EMERGENZA') !== false || strpos($type,'CRI') !== false || strpos($type,'ESERCITAZIONE') !== false)) $pmaActive = true;
+        // Autoritativo: solo is_pma_active (il tipo evento non attiva il PMA).
+        // pma_attivo e' solo fallback se la colonna moderna non esiste nello schema.
+        $pmaActive = array_key_exists('is_pma_active', $event)
+            ? !empty($event['is_pma_active'])
+            : !empty($event['pma_attivo']);
         if (!$pmaActive) return null;
         if ($forWrite && strcasecmp((string)($event['stato'] ?? ''), 'Terminato') === 0) return null;
         return $event;
@@ -225,7 +286,7 @@ class PmaFase0
     {
         $sql = "SELECT p.* FROM pma_pazienti p JOIN events e ON e.id=p.event_id WHERE p.id=? AND p.event_id=?";
         $params = [$patientId, $eventId];
-        if (self::isHub()) { $sql .= " AND e.comitato_id=?"; $params[] = self::tenantId(); }
+        if (self::isHub()) { $sql .= " AND e.comitato_id=? AND (p.comitato_id IS NULL OR p.comitato_id=?)"; $params[] = self::tenantId(); $params[] = self::tenantId(); }
         if ($forUpdate) $sql .= " FOR UPDATE";
         $st = $pdo->prepare($sql);
         $st->execute($params);
@@ -239,7 +300,7 @@ class PmaFase0
                 FROM pma_prescrizioni pr JOIN pma_pazienti p ON p.id=pr.paziente_id
                 JOIN events e ON e.id=p.event_id WHERE pr.id=? AND p.event_id=?";
         $params = [$prescriptionId, $eventId];
-        if (self::isHub()) { $sql .= " AND e.comitato_id=?"; $params[] = self::tenantId(); }
+        if (self::isHub()) { $sql .= " AND e.comitato_id=? AND (p.comitato_id IS NULL OR p.comitato_id=?)"; $params[] = self::tenantId(); $params[] = self::tenantId(); }
         if ($forUpdate) $sql .= " FOR UPDATE";
         $st = $pdo->prepare($sql);
         $st->execute($params);

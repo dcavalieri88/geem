@@ -1,6 +1,6 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-only
-// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant configurato).
+// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant Pieve Emanuele).
 // Identita' stabile per UUID, hash canonico, rilevamento conflitti, tombstone.
 // Utenti/password/2FA NON vengono sincronizzati: i riferimenti utente viaggiano
 // come username e vengono rimappati localmente.
@@ -55,7 +55,7 @@ class SyncEngine
                 'scope' => 'JOIN events e ON e.id = t.event_id AND e.comitato_id = ?',
                 'natural' => [['event_id','codice_pma'], ['event_id','codice_fiscale']]],
             'pma_diario_clinico' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['operatore_id'],
-                'exclude' => ['client_request_id','recorded_at'], 'include_created_at' => true,
+                'exclude' => ['client_request_id'], 'include_created_at' => true,
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
             'pma_prescrizioni' => ['refs' => ['paziente_id' => 'pma_pazienti'],
                 'vol_refs' => ['medico_id','medico_volunteer_id','somministrata_da_id','somministrata_da_volunteer_id','somministratore_id'],
@@ -219,10 +219,13 @@ class SyncEngine
     {
         if ($id === null || $id === '' || (int)$id === 0) return null;
         if (isset($this->uuidCache[$table][$id])) return $this->uuidCache[$table][$id];
-        $pk = $this->activeTables()[$table]['pk'] ?? 'id';
-        $cols = $this->hasSyncUuid($table) ? 'sync_uuid' : "`$pk`";
-        $st = $this->pdo->prepare("SELECT $cols FROM `$table` WHERE `$pk` = ?");
-        $st->execute([$id]);
+        $allCfg = method_exists($this, 'activeTables') ? $this->activeTables() : self::tables();
+        $cfg = $allCfg[$table] ?? [];
+        $pk = $cfg['pk'] ?? 'id';
+        $cols = $this->hasSyncUuid($table) ? 't.sync_uuid' : "t.`$pk`";
+        [$join, $where, $params] = $this->scopeSql($table, $cfg);
+        $st = $this->pdo->prepare("SELECT $cols FROM `$table` t $join WHERE $where AND t.`$pk` = ?");
+        $st->execute(array_merge($params, [$id]));
         $u = $st->fetchColumn();
         if ($u === false) return 'missing:' . $table . ':' . $id;
         if ($this->hasSyncUuid($table) && $u) {
@@ -240,10 +243,14 @@ class SyncEngine
     {
         if ($uuid === null || $uuid === '') return null;
         if (isset($this->idCache[$table][$uuid])) return $this->idCache[$table][$uuid];
-        $pk = $this->activeTables()[$table]['pk'] ?? 'id';
+        $allCfg = method_exists($this, 'activeTables') ? $this->activeTables() : self::tables();
+        $cfg = $allCfg[$table] ?? [];
+        $pk = $cfg['pk'] ?? 'id';
         if ($this->hasSyncUuid($table)) {
-            $st = $this->pdo->prepare("SELECT `$pk` FROM `$table` WHERE sync_uuid = ?");
-            $st->execute([$uuid]);
+            // Risoluzione UUID limitata al tenant/ambito corrente (Hub).
+            [$join, $where, $params] = $this->scopeSql($table, $cfg);
+            $st = $this->pdo->prepare("SELECT t.`$pk` FROM `$table` t $join WHERE $where AND t.sync_uuid = ?");
+            $st->execute(array_merge($params, [$uuid]));
             $id = $st->fetchColumn();
             if ($id !== false) {
                 $this->idCache[$table][$uuid] = $id;
@@ -283,6 +290,12 @@ class SyncEngine
             } else {
                 $out[$col] = self::normalize($val);
             }
+        }
+        // Diario: recorded_at viaggia nei campi (preservato in inserimento), ma
+        // l'hash lo normalizza a created_at per non creare conflitti legacy
+        // quando un lato lo aveva assente e l'altro valorizzato.
+        if ($forHash && $table === 'pma_diario_clinico' && array_key_exists('recorded_at', $out)) {
+            $out['recorded_at'] = $out['created_at'] ?? null;
         }
         ksort($out);
         return $out;
@@ -687,6 +700,9 @@ class SyncEngine
     {
         $cfg = $this->activeTables()[$table];
         foreach ($cfg['user_refs'] ?? [] as $c) unset($fields[$c]);
+        if ($table === 'pma_diario_clinico' && array_key_exists('recorded_at', $fields)) {
+            $fields['recorded_at'] = $fields['created_at'] ?? null;
+        }
         ksort($fields);
         return self::hashOf($fields);
     }

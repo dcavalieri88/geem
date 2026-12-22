@@ -4,6 +4,7 @@ geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/UploadSecurity.php';
 require_once __DIR__ . '/classes/Tenant.php';
+require_once __DIR__ . '/classes/EventImportValidator.php';
 
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php');
@@ -83,8 +84,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $importData = json_decode($fileContent, true);
 
                     if (isset($importData['evento'])) {
-                        $ev = $importData['evento'];
                         try {
+                            [$ev, $relazioniPulite, $skippedImport] = EventImportValidator::validate($pdo, is_array($importData) ? $importData : [], $activeTenantId, Tenant::pmaAllowedForCurrent(), $tipiEvento);
+                            $importData['relazioni'] = $relazioniPulite;
                             $pdo->beginTransaction();
                             $stmtIns = $pdo->prepare("INSERT INTO events (nome, inizio, fine, tipo_evento, stato, is_pma_active, is_censimento_active, descrizione, comitato_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
                             $stmtIns->execute([
@@ -99,7 +101,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 'event_structures' => ['nome','tipo','indirizzo','lat','lng','note'],
                                 'event_logbook' => ['created_at','autore','testo','categoria'],
                             ];
-                            $skippedImport = [];
                             if (isset($importData['relazioni']) && is_array($importData['relazioni'])) {
                                 foreach ($importData['relazioni'] as $tabella => $righe) {
                                     if (!isset($allowedImport[$tabella]) || !is_array($righe)) { $skippedImport[] = $tabella; continue; }
@@ -437,9 +438,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
                             if ($ev['stato'] === 'Attivo') $badgeClass = 'badge-attivo';
                             if ($ev['stato'] === 'Terminato') $badgeClass = 'badge-terminato';
                             
-                            $tipoEventoStr = strtoupper($ev['tipo_evento'] ?? '');
-                            $richiedeSanitario = strpos($tipoEventoStr, 'EMERGENZA') !== false || strpos($tipoEventoStr, 'CRI') !== false || strpos($tipoEventoStr, 'ESERCITAZIONE') !== false;
-                            $hasPma = !empty($ev['is_pma_active']) || !empty($ev['pma_attivo']) || $richiedeSanitario;
+                            $hasPma = Tenant::pmaAllowedForCurrent() && !empty($ev['is_pma_active']);
                             $hasCensimento = !empty($ev['is_censimento_active']);
                         ?>
                         <tr>

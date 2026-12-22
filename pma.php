@@ -34,7 +34,7 @@ if (empty($_SESSION['csrf_token'])) {
 }
 $csrfToken = $_SESSION['csrf_token'];
 
-try { PmaFase0::ensureSchema($pdo); } catch (Throwable $e) { error_log('PMA Fase0 schema: '.$e->getMessage()); $error='Errore database PMA.'; }
+try { PmaFase0::ensureSchema($pdo); } catch (Throwable $e) { error_log('PMA Fase0 schema: '.$e->getMessage()); http_response_code(500); exit('Errore database PMA: nessuna lettura o scrittura eseguita.'); }
 $eventRow = PmaFase0::event($pdo, $eventId, false);
 if (!$eventRow) {
     unset($_SESSION['active_event_id'], $_SESSION['active_event_name'], $_SESSION['is_pma_active']);
@@ -256,6 +256,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $when=PmaFase0::validateDateTime($_POST['data_ora_somministrazione'] ?? '');
                     if ($motivo===''||!$sanitario||$when===false) throw new RuntimeException('Motivo, sanitario assegnato e data valida sono obbligatori.');
                     $pdo->beginTransaction();
+                    $lockedPatient=PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$lockedPatient || $lockedPatient['stato_paziente']==='CHIUSO') throw new RuntimeException('Scheda chiusa: riapertura motivata da responsabile prima di correggere la somministrazione.');
                     $lockedPresc=PmaFase0::prescription($pdo,(int)$presc['id'],$eventId,true);
                     if (!$lockedPresc || ($lockedPresc['stato'] ?? '')!=='somministrato') throw new RuntimeException('Nessuna somministrazione valida da correggere.');
                     $stOld=$pdo->prepare("SELECT * FROM pma_somministrazioni WHERE prescrizione_id=? AND stato='VALIDA' ORDER BY recorded_at DESC,id DESC LIMIT 1 FOR UPDATE");
@@ -275,6 +277,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $motivo=trim($_POST['motivo_correzione'] ?? '');
                     if ($motivo==='') throw new RuntimeException('Motivo obbligatorio.');
                     $pdo->beginTransaction();
+                    $lockedPatient=PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$lockedPatient || $lockedPatient['stato_paziente']==='CHIUSO') throw new RuntimeException('Scheda chiusa: riapertura motivata da responsabile prima di annullare la prescrizione.');
                     $lockedPresc=PmaFase0::prescription($pdo,(int)$presc['id'],$eventId,true);
                     if (!$lockedPresc || ($lockedPresc['stato'] ?? '')!=='da_somministrare') throw new RuntimeException('Solo una prescrizione non somministrata può essere annullata.');
                     $pdo->prepare("UPDATE pma_prescrizioni SET stato='annullata',annullata_at=NOW(),annullata_da_user_id=?,annullamento_motivo=?,updated_at=NOW() WHERE id=? AND stato='da_somministrare'")
@@ -301,6 +305,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->beginTransaction();
                     $locked=PmaFase0::patient($pdo,$pazId,$eventId,true);
                     if (!$locked) throw new RuntimeException('Paziente non trovato.');
+                    if ($locked['stato_paziente']==='CHIUSO' && !PmaFase0::canModifyClosedRecord()) throw new RuntimeException('Correzione identità su scheda chiusa riservata a responsabile/amministratore.');
                     $old=array_intersect_key($locked,array_flip(['cognome','nome','codice_fiscale','data_nascita','sesso','eta_presunta','identita_stato','segni_particolari']));
                     $new=['cognome'=>$cognome,'nome'=>$nome,'codice_fiscale'=>$cf?:null,'data_nascita'=>$dataNascita,'sesso'=>$sesso,'eta_presunta'=>$eta,'identita_stato'=>$statoIdentita,'segni_particolari'=>trim($_POST['segni_particolari'] ?? '')?:null];
                     $pdo->prepare("UPDATE pma_pazienti SET cognome=?,nome=?,codice_fiscale=?,data_nascita=?,sesso=?,eta_presunta=?,identita_stato=?,segni_particolari=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=?")
@@ -313,6 +318,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $motivo=trim($_POST['motivo_correzione'] ?? ''); $testo=trim($_POST['testo_addendum'] ?? '');
                     if ($motivo===''||$testo==='') throw new RuntimeException('Motivo e testo addendum obbligatori.');
                     $pdo->beginTransaction();
+                    $locked=PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$locked) throw new RuntimeException('Paziente non trovato.');
+                    if ($locked['stato_paziente']==='CHIUSO' && !PmaFase0::canModifyClosedRecord()) throw new RuntimeException('Addendum su scheda chiusa riservato a responsabile/amministratore.');
                     PmaFase0::addendum($pdo,$pazId,'CLINICO',$motivo,['testo'=>$testo],$requestId);
                     $pdo->commit(); User::audit('pma_addendum_create','pma_paziente',$pazId,'');
                     $message='Addendum registrato.';
@@ -323,8 +331,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->beginTransaction();
                     $locked=PmaFase0::patient($pdo,$pazId,$eventId,true);
                     if (!$locked || $locked['stato_paziente']!=='CHIUSO') throw new RuntimeException('Scheda non chiusa.');
-                    $old=array_intersect_key($locked,array_flip(['stato_paziente','esito_uscita','ospedale_destinazione','vettore_evacuazione','note_chiusura','ora_evacuazione','chiuso_at']));
-                    $pdo->prepare("UPDATE pma_pazienti SET stato_paziente='OSSERVAZIONE',riaperta_at=NOW(),riaperta_da_user_id=?,riapertura_motivo=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=? AND stato_paziente='CHIUSO'")
+                    $old=array_intersect_key($locked,array_flip(['stato_paziente','codice_triage_attuale','esito_uscita','ospedale_destinazione','vettore_evacuazione','codice_assegnazione','codice_scheda_areu','codice_colore_missione','codice_colore_uscita','note_chiusura','ora_evacuazione','chiuso_at','chiuso_da_user_id']));
+                    // Azzera i campi correnti di chiusura: restano solo nella storia addendum.
+                    // Il triage resta quello corrente (es. P0) finche' una rivalutazione lo cambia.
+                    $pdo->prepare("UPDATE pma_pazienti SET stato_paziente='OSSERVAZIONE',esito_uscita=NULL,ospedale_destinazione=NULL,vettore_evacuazione=NULL,codice_assegnazione=NULL,codice_scheda_areu=NULL,codice_colore_missione=NULL,codice_colore_uscita=NULL,note_chiusura=NULL,ora_evacuazione=NULL,chiuso_at=NULL,chiuso_da_user_id=NULL,riaperta_at=NOW(),riaperta_da_user_id=?,riapertura_motivo=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=? AND stato_paziente='CHIUSO'")
                         ->execute([$userId,$motivo,$pazId,$eventId]);
                     PmaFase0::addendum($pdo,$pazId,'RIAPERTURA',$motivo,['chiusura_precedente'=>$old],$requestId);
                     $pdo->commit(); User::audit('pma_reopen','pma_paziente',$pazId,'');
@@ -355,7 +365,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $upd=$pdo->prepare("UPDATE pma_pazienti SET stato_paziente='CHIUSO',codice_triage_attuale=IF(?='DECEDUTO','P0',codice_triage_attuale),esito_uscita=?,ospedale_destinazione=?,vettore_evacuazione=?,codice_assegnazione=?,codice_scheda_areu=?,codice_colore_missione=?,codice_colore_uscita=?,note_chiusura=?,ora_evacuazione=NOW(),chiuso_at=NOW(),chiuso_da_user_id=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=? AND stato_paziente<>'CHIUSO'");
                     $upd->execute([$esito,$esito,$ospedale?:null,$vettore?:null,$codiceAssegnazione?:null,$codiceSchedaAreu?:null,$codiceColoreMissione?:null,$coloreUscita?:null,$noteChiusura?:null,$userId,$pazId,$eventId]);
                     if ($upd->rowCount()!==1) throw new RuntimeException('Chiusura concorrente rilevata.');
-                    PmaFase0::addendum($pdo,$pazId,'CHIUSURA',null,['esito'=>$esito,'ospedale'=>$ospedale?:null,'vettore'=>$vettore?:null],$requestId);
+                    PmaFase0::addendum($pdo,$pazId,'CHIUSURA',null,['esito'=>$esito,'ospedale'=>$ospedale?:null,'vettore'=>$vettore?:null,'codice_assegnazione'=>$codiceAssegnazione?:null,'codice_scheda_areu'=>$codiceSchedaAreu?:null,'codice_colore_missione'=>$codiceColoreMissione?:null,'codice_colore_uscita'=>$coloreUscita?:null,'note_chiusura'=>$noteChiusura?:null],$requestId);
                     $pdo->commit(); User::audit('pma_close','pma_paziente',$pazId,'esito='.$esito);
                     $message='Scheda paziente chiusa con esito.';
                 }
@@ -382,7 +392,7 @@ try {
     foreach ($allPazienti as $p) {
         $isChiuso = (($p['stato_paziente'] ?? '') === 'CHIUSO');
         if ($isChiuso) $counts['CHIUSI']++; else $counts['ATTIVI']++;
-        if (($p['esito_uscita'] ?? '') === 'DECEDUTO') $counts['DECEDUTI']++;
+        if ($isChiuso && ($p['esito_uscita'] ?? '') === 'DECEDUTO') $counts['DECEDUTI']++;
         if (($p['codice_triage_attuale'] ?? '') === 'P0' && !$isChiuso) { $counts['P0']++; $counts['P0_ATTIVI']++; }
         elseif (!$isChiuso && isset($counts[$p['codice_triage_attuale']])) $counts[$p['codice_triage_attuale']]++;
     }
@@ -979,6 +989,8 @@ function formatStatoPaziente($stato) {
                     <p style="font-size:.85rem;">Stato identità: <strong><?= htmlspecialchars($selectedPaziente['identita_stato'] ?? 'IGNOTA') ?></strong>
                     <?php if (!empty($selectedPaziente['codice_fiscale'])): ?> • CF: <?= htmlspecialchars($selectedPaziente['codice_fiscale']) ?><?php endif; ?>
                     <?php if (!empty($selectedPaziente['data_nascita'])): ?> • Nascita: <?= htmlspecialchars($selectedPaziente['data_nascita']) ?><?php endif; ?></p>
+                    <?php if ($isClosed && !$canClose): ?><p style="font-size:.85rem;">Scheda chiusa: correzione identità e addendum riservati a responsabile/amministratore.</p><?php endif; ?>
+                    <?php if (!$isClosed || $canClose): ?>
                     <details style="margin-top:10px;"><summary>Correggi identità</summary>
                     <form method="POST" style="margin-top:10px;">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
@@ -1006,6 +1018,7 @@ function formatStatoPaziente($stato) {
                         <div class="form-group"><label>Testo addendum *</label><textarea name="testo_addendum" class="form-control" rows="3" required></textarea></div>
                         <button class="btn btn-small" type="submit">Registra addendum</button>
                     </form></details>
+                    <?php endif; ?>
                     <?php if ($isClosed && $canClose): ?>
                     <details style="margin-top:10px;"><summary>Riapri scheda (responsabile)</summary>
                     <form method="POST" style="margin-top:10px;">

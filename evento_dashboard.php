@@ -29,9 +29,8 @@ if ($activeTenantId === null || !isset($event['comitato_id']) || (int)$event['co
 
 $_SESSION['active_event_name'] = $event['nome'];
 
-$tipoEvento = strtoupper($event['tipo_evento'] ?? '');
-$richiedeSanitario = strpos($tipoEvento, 'EMERGENZA') !== false || strpos($tipoEvento, 'CRI') !== false || strpos($tipoEvento, 'ESERCITAZIONE') !== false;
-$pmaAttivo = Tenant::pmaAllowedForCurrent() && (!empty($event['is_pma_active']) || $richiedeSanitario);
+// PMA solo da flag esplicito is_pma_active, mai dal tipo evento; Protezione Civile sempre esclusa.
+$pmaAttivo = Tenant::pmaAllowedForCurrent() && !empty($event['is_pma_active']);
 
 $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['is_censimento_active']);
 ?>

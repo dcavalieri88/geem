@@ -17,7 +17,8 @@ $showNames = PmaFase0::canSeeNamesOnMonitor();
 PmaFase0::auditRead('pma_read_monitor',$eventId,'nominativi='.($showNames?'1':'0'));
 $pazienti = [];
 try {
-    $stmt = $pdo->prepare("SELECT * FROM pma_pazienti WHERE event_id = ? AND stato_paziente != 'CHIUSO'");
+    // Solo colonne operative: nessun dettaglio clinico nel monitor.
+    $stmt = $pdo->prepare("SELECT codice_pma,codice_triage_attuale,stato_paziente,cognome,nome FROM pma_pazienti WHERE event_id = ? AND stato_paziente != 'CHIUSO'");
     $stmt->execute([$eventId]);
     $pazienti = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {
