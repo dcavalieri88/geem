@@ -1,11 +1,9 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
-require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/UploadSecurity.php';
+require_once __DIR__ . '/classes/Tenant.php';
 
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php');
@@ -13,7 +11,7 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 $pdo = DB::pdo();
-$activeTenantId = Tenant::getCurrentId() ?? 1;
+$activeTenantId = Tenant::getCurrentId();
 $message = '';
 $error = '';
 
@@ -42,7 +40,7 @@ $tipiEvento = [
     'EVENTO GENERICO',
     'EVENTO LOCALE',
     'EVENTO PROVINCIALE',
-    'EVENTO COMITATO',
+    'EVENTO CRI',
     'EMERGENZA LOCALE',
     'EMERGENZA PROVINCIALE',
     'EMERGENZA REGIONALE',
@@ -56,6 +54,8 @@ $editId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($isVolunteer) {
         $error = "Accesso negato: il tuo profilo è in sola lettura.";
+    } elseif ($activeTenantId === null) {
+        $error = 'Seleziona prima un organizzazione: nessuna scrittura in Amministrazione Generale.';
     } else {
         $postAction = $_POST['action'] ?? '';
 
@@ -78,58 +78,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$isAdmin) {
                 $error = "Accesso negato: solo l amministratore può importare gli eventi.";
             } else {
-                $jsonUpload=null; try { $jsonQuarantine=UploadSecurity::quarantine($_FILES['json_file'] ?? [], UploadSecurity::defaultQuarantineDir(), 5*1024*1024, ['json']); $jsonUpload=UploadSecurity::validate($jsonQuarantine,['json']); User::audit('upload_accettato','import_evento_json',null,'JSON validato sha256='.$jsonUpload['sha256']); } catch (Throwable $e) { if(isset($jsonQuarantine)) UploadSecurity::cleanup([$jsonQuarantine]); User::audit('upload_rifiutato','import_evento_json',null,$e->getMessage()); $error=$e->getMessage(); } if ($jsonUpload) {
+                $jsonUpload=null; try { $jsonQuarantine=UploadSecurity::quarantine($_FILES['json_file'] ?? [], dirname(__DIR__,2) . '/geemt-upload-quarantine', 5*1024*1024, ['json']); $jsonUpload=UploadSecurity::validate($jsonQuarantine,['json']); User::audit('upload_accettato','import_evento_json',null,'JSON validato sha256='.$jsonUpload['sha256']); } catch (Throwable $e) { if(isset($jsonQuarantine)) UploadSecurity::cleanup([$jsonQuarantine]); User::audit('upload_rifiutato','import_evento_json',null,$e->getMessage()); $error=$e->getMessage(); } if ($jsonUpload) {
                     $fileContent = file_get_contents($jsonUpload['path']); UploadSecurity::cleanup([$jsonQuarantine]);
                     $importData = json_decode($fileContent, true);
 
                     if (isset($importData['evento'])) {
                         $ev = $importData['evento'];
                         try {
-                            $stmtIns = $pdo->prepare("
-                                INSERT INTO events (nome, inizio, fine, tipo_evento, stato, is_pma_active, is_censimento_active, descrizione)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                            ");
+                            $pdo->beginTransaction();
+                            $stmtIns = $pdo->prepare("INSERT INTO events (nome, inizio, fine, tipo_evento, stato, is_pma_active, is_censimento_active, descrizione, comitato_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
                             $stmtIns->execute([
-                                $ev['nome'] ?? 'Evento Ripristinato',
-                                $ev['inizio'] ?? date('Y-m-d H:i:s'),
-                                $ev['fine'] ?? date('Y-m-d H:i:s'),
-                                $ev['tipo_evento'] ?? 'EVENTO GENERICO',
-                                $ev['stato'] ?? 'Programmato',
-                                $ev['is_pma_active'] ?? 0,
-                                $ev['is_censimento_active'] ?? 0,
-                                $ev['descrizione'] ?? ''
+                                $ev['nome'] ?? 'Evento Ripristinato', $ev['inizio'] ?? date('Y-m-d H:i:s'), $ev['fine'] ?? date('Y-m-d H:i:s'),
+                                $ev['tipo_evento'] ?? 'EVENTO GENERICO', $ev['stato'] ?? 'Programmato',
+                                (Tenant::pmaAllowedForCurrent() && !empty($ev['is_pma_active'])) ? 1 : 0, !empty($ev['is_censimento_active']) ? 1 : 0, $ev['descrizione'] ?? '', $activeTenantId
                             ]);
-                            $nuovoId = $pdo->lastInsertId();
-
+                            $nuovoId = (int)$pdo->lastInsertId();
+                            $allowedImport = [
+                                'event_volunteers' => ['volunteer_id','intolleranze','is_appiedata','benefici_legge','vehicle_id','radio_id'],
+                                'event_squads' => ['nome_squadra','tipo_squadra','codice_squadra','referente_id','is_appiedata','vehicle_id','radio_id'],
+                                'event_structures' => ['nome','tipo','indirizzo','lat','lng','note'],
+                                'event_logbook' => ['created_at','autore','testo','categoria'],
+                            ];
+                            $skippedImport = [];
                             if (isset($importData['relazioni']) && is_array($importData['relazioni'])) {
                                 foreach ($importData['relazioni'] as $tabella => $righe) {
-                                    if (!empty($righe) && is_array($righe)) {
-                                        foreach ($righe as $riga) {
-                                            unset($riga['id']);
-                                            $riga['event_id'] = $nuovoId;
-                                            
-                                            $colonne = array_keys($riga);
-                                            $valori = array_values($riga);
-                                            $placeholders = implode(',', array_fill(0, count($colonne), '?'));
-                                            $colsSql = '`' . implode('`,`', $colonne) . '`';
-
-                                            try {
-                                                $sql = "INSERT INTO `$tabella` ($colsSql) VALUES ($placeholders)";
-                                                $pdo->prepare($sql)->execute($valori);
-                                            } catch (Exception $ex) {}
-                                        }
+                                    if (!isset($allowedImport[$tabella]) || !is_array($righe)) { $skippedImport[] = $tabella; continue; }
+                                    foreach ($righe as $riga) {
+                                        if (!is_array($riga)) continue;
+                                        $clean = ['event_id' => $nuovoId];
+                                        foreach ($allowedImport[$tabella] as $col) if (array_key_exists($col,$riga)) $clean[$col] = $riga[$col];
+                                        $colonne = array_keys($clean); $valori = array_values($clean);
+                                        $placeholders = implode(',', array_fill(0, count($colonne), '?'));
+                                        $colsSql = '`' . implode('`,`', $colonne) . '`';
+                                        $pdo->prepare("INSERT INTO `$tabella` ($colsSql) VALUES ($placeholders)")->execute($valori);
                                     }
                                 }
                             }
-                            $message = "Evento e dati correlati importati e ripristinati con successo.";
-                        } catch (Exception $e) {
-                            $error = "Errore durante il ripristino dell evento: " . $e->getMessage();
+                            $pdo->commit();
+                            User::audit('event_import_json','events',$nuovoId,'relazioni_non_importate='.implode(',',$skippedImport));
+                            $message = "Evento importato. Relazioni cliniche/PMA e tabelle non in whitelist non sono state importate.";
+                        } catch (Throwable $e) {
+                            if ($pdo->inTransaction()) $pdo->rollBack();
+                            $error = "Import annullato senza scritture parziali: " . $e->getMessage();
                         }
                     } else {
                         $error = "Il file JSON selezionato non è valido o è corrotto.";
                     }
                 } else {
-                    $error = "Seleziona un file di backup JSON valido.";
+                    if ($error === '') $error = "Seleziona un file di backup JSON valido.";
                 }
             }
         } elseif ($postAction === 'crea') {
@@ -142,7 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $tipo = trim($_POST['tipo_evento'] ?? 'EVENTO GENERICO');
                 $altro = trim($_POST['altro_spec'] ?? '');
                 $stato = trim($_POST['stato'] ?? 'Programmato');
-                $isPma = isset($_POST['is_pma_active']) ? 1 : 0;
+                $isPma = Tenant::pmaAllowedForCurrent() && isset($_POST['is_pma_active']) ? 1 : 0;
                 $isCensimento = isset($_POST['is_censimento_active']) ? 1 : 0;
                 $descrizione = trim($_POST['descrizione'] ?? '');
 
@@ -172,7 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $tipo = trim($_POST['tipo_evento'] ?? 'EVENTO GENERICO');
                 $altro = trim($_POST['altro_spec'] ?? '');
                 $stato = trim($_POST['stato'] ?? 'Programmato');
-                $isPma = isset($_POST['is_pma_active']) ? 1 : 0;
+                $isPma = Tenant::pmaAllowedForCurrent() && isset($_POST['is_pma_active']) ? 1 : 0;
                 $isCensimento = isset($_POST['is_censimento_active']) ? 1 : 0;
                 $descrizione = trim($_POST['descrizione'] ?? '');
 
@@ -257,8 +253,8 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
         :root {
-            --geem-red: #E30613;
-            --geem-dark: #b2040f;
+            --cri-red: #E30613;
+            --cri-dark: #b2040f;
             --bg-base: #f5f5f7;
             --card-bg: #ffffff;
             --text-main: #1d1d1f;
@@ -318,7 +314,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
 
         .table-action-control:focus {
             outline: none;
-            border-color: var(--geem-red);
+            border-color: var(--cri-red);
             background: #fff;
         }
         
@@ -442,7 +438,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
                             if ($ev['stato'] === 'Terminato') $badgeClass = 'badge-terminato';
                             
                             $tipoEventoStr = strtoupper($ev['tipo_evento'] ?? '');
-                            $richiedeSanitario = strpos($tipoEventoStr, 'EMERGENZA') !== false || strpos($tipoEventoStr, 'ESERCITAZIONE') !== false;
+                            $richiedeSanitario = strpos($tipoEventoStr, 'EMERGENZA') !== false || strpos($tipoEventoStr, 'CRI') !== false || strpos($tipoEventoStr, 'ESERCITAZIONE') !== false;
                             $hasPma = !empty($ev['is_pma_active']) || !empty($ev['pma_attivo']) || $richiedeSanitario;
                             $hasCensimento = !empty($ev['is_censimento_active']);
                         ?>
@@ -512,7 +508,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
         <div class="modal-content" style="max-width: 500px; text-align: center;">
             <button type="button" class="modal-close" onclick="closeModal('deleteModal')">&times;</button>
             <div style="font-size: 2.5rem; margin-bottom: 10px;">⚠️</div>
-            <h3 style="color: var(--geem-red); margin-bottom: 10px; font-size: 1.2rem;">Archiviazione Evento</h3>
+            <h3 style="color: var(--cri-red); margin-bottom: 10px; font-size: 1.2rem;">Archiviazione Evento</h3>
             <p id="deleteModalText" style="font-size: 0.95rem; color: var(--text-main); margin-bottom: 20px; line-height: 1.4;"></p>
             <p style="font-size: 0.85rem; color: #b45309; background: #fffbeb; padding: 10px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #fde68a;">
                 L evento verrà archiviato: sparisce dalle liste operative, ma dati e associazioni restano nel database e potrai ripristinarlo da Mostra archiviati.
@@ -534,7 +530,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
     <div id="importModal" class="modal-overlay">
         <div class="modal-content" style="max-width: 500px;">
             <button type="button" class="modal-close" onclick="closeModal('importModal')">&times;</button>
-            <h2 style="color: var(--geem-red); margin-bottom: 10px; font-size: 1.3rem;">Ripristina Evento da Backup</h2>
+            <h2 style="color: var(--cri-red); margin-bottom: 10px; font-size: 1.3rem;">Ripristina Evento da Backup</h2>
             <p style="font-size: 0.9rem; color: var(--text-muted); line-height: 1.4; margin-bottom: 20px;">
                 Seleziona il file di backup JSON precedentemente scaricato per rigenerare l evento e ripristinare tutti i dati associati.
             </p>
@@ -614,9 +610,9 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
 
                 <div class="form-group" style="margin-bottom: 12px;">
                     <label style="font-weight: normal; color: var(--text-main); display: flex; align-items: center; gap: 8px; cursor: pointer;">
-                        <input type="checkbox" name="is_pma_active" value="1" <?= ($editRow && !empty($editRow['is_pma_active'])) ? 'checked' : '' ?> style="width: 16px; height: 16px;"> 
+                        <?php if (Tenant::pmaAllowedForCurrent()): ?><input type="checkbox" name="is_pma_active" value="1" <?= ($editRow && !empty($editRow['is_pma_active'])) ? 'checked' : '' ?> style="width: 16px; height: 16px;"> 
                         <strong>Attiva Posto Medico Avanzato (PMA)</strong> per questa emergenza
-                    </label>
+                    </label><?php endif; ?>
                 </div>
 
                 <div class="form-group" style="margin-bottom: 20px;">

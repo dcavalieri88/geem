@@ -1,9 +1,8 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/PmaFase0.php';
 User::requirePmaAccess();
 
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
@@ -21,550 +20,389 @@ $userName = $_SESSION['nome'] ?? 'Operatore';
 $message = '';
 $error = '';
 
-$canRead = User::canRead();
-$isVolunteer = User::isVolunteer();
-
-if (strcasecmp($userRole, 'operator') === 0) {
-    $isVolunteer = false;
-}
-
-$canCreate = !$isVolunteer && (User::canCreate() || strcasecmp($userRole, 'operator') === 0);
-$canModify = !$isVolunteer && (User::canUpdate() || strcasecmp($userRole, 'operator') === 0);
-
-if (!$canRead) {
-    header('Location: dashboard.php');
-    exit;
-}
+$canRead = PmaFase0::canAggregate();
+$canClinicalRead = PmaFase0::canClinicalRead();
+$isVolunteer = !$canClinicalRead;
+$canCreate = PmaFase0::canGate();
+$canModify = PmaFase0::canClinicalWrite();
+$canClose = PmaFase0::canClose();
+$canExport = PmaFase0::canExport();
+if (!$canRead) { http_response_code(403); exit('Accesso PMA negato per il tuo profilo.'); }
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 $csrfToken = $_SESSION['csrf_token'];
 
-try {
-    $pdo->exec("
-        CREATE TABLE IF NOT EXISTS pma_pazienti (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            event_id INT NOT NULL,
-            codice_pma VARCHAR(30) DEFAULT NULL,
-            cognome VARCHAR(100) NOT NULL DEFAULT 'Ignoto',
-            nome VARCHAR(100) NOT NULL DEFAULT 'Ignoto',
-            codice_fiscale VARCHAR(16) DEFAULT NULL,
-            data_nascita DATE DEFAULT NULL,
-            sesso ENUM('M', 'F', 'N.D.') DEFAULT 'N.D.',
-            eta_presunta INT DEFAULT NULL,
-            segni_particolari TEXT DEFAULT NULL,
-            is_contaminato TINYINT(1) DEFAULT 0,
-            is_decontaminato TINYINT(1) DEFAULT 1,
-            codice_triage_ingresso ENUM('P1', 'P2', 'P3', 'P0') NOT NULL DEFAULT 'P3',
-            codice_triage_attuale ENUM('P1', 'P2', 'P3', 'P0') NOT NULL DEFAULT 'P3',
-            stato_coscienza_avpu ENUM('Alert', 'Verbal', 'Pain', 'Unresponsive') DEFAULT 'Alert',
-            mezzo_arrivo VARCHAR(100) DEFAULT NULL,
-            stato_paziente VARCHAR(50) DEFAULT 'IN_ATTESA',
-            esito_uscita VARCHAR(50) DEFAULT NULL,
-            ospedale_destinazione VARCHAR(150) DEFAULT NULL,
-            vettore_evacuazione VARCHAR(100) DEFAULT NULL,
-            codice_assegnazione VARCHAR(50) DEFAULT NULL,
-            codice_scheda_areu VARCHAR(50) DEFAULT NULL,
-            codice_colore_missione VARCHAR(20) DEFAULT NULL,
-            codice_colore_uscita VARCHAR(20) DEFAULT NULL,
-            note_chiusura TEXT DEFAULT NULL,
-            ora_ingresso DATETIME DEFAULT CURRENT_TIMESTAMP,
-            ora_evacuazione DATETIME DEFAULT NULL,
-            medico_responsabile_id INT DEFAULT NULL,
-            peso DECIMAL(5,2) DEFAULT NULL,
-            altezza INT DEFAULT NULL,
-            allergie TEXT DEFAULT NULL,
-            patologie_croniche TEXT DEFAULT NULL,
-            terapie_corso TEXT DEFAULT NULL,
-            sintomi TEXT DEFAULT NULL,
-            diagnosi TEXT DEFAULT NULL,
-            trattamenti TEXT DEFAULT NULL,
-            INDEX idx_pma_event (event_id, stato_paziente)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-        CREATE TABLE IF NOT EXISTS pma_diario_clinico (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            paziente_id INT NOT NULL,
-            codice_triage_momento ENUM('P1', 'P2', 'P3', 'P0') NOT NULL,
-            pa_sistolica INT DEFAULT NULL,
-            pa_diastolica INT DEFAULT NULL,
-            frequenza_cardiaca INT DEFAULT NULL,
-            frequenza_respiratoria INT DEFAULT NULL,
-            spo2_aria INT DEFAULT NULL,
-            spo2_o2 INT DEFAULT NULL,
-            gcs INT DEFAULT NULL,
-            temperatura DECIMAL(4,1) DEFAULT NULL,
-            etco2 DECIMAL(4,1) DEFAULT NULL,
-            glicemia INT DEFAULT NULL,
-            dolore INT DEFAULT NULL,
-            note_evoluzione TEXT DEFAULT NULL,
-            operatore_id INT NOT NULL,
-            operatore_nome VARCHAR(150) NOT NULL,
-            operatore_ruolo VARCHAR(50) NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (paziente_id) REFERENCES pma_pazienti(id) ON DELETE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-        CREATE TABLE IF NOT EXISTS pma_prescrizioni (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            paziente_id INT NOT NULL,
-            farmaco VARCHAR(150) NOT NULL,
-            dose_prescritta VARCHAR(100) DEFAULT NULL,
-            via_somministrazione VARCHAR(50) DEFAULT NULL,
-            medico_id INT DEFAULT NULL,
-            medico_nome VARCHAR(150) DEFAULT NULL,
-            stato VARCHAR(50) DEFAULT 'da_somministrare',
-            somministrata_da_id INT DEFAULT NULL,
-            somministrata_da_nome VARCHAR(150) DEFAULT NULL,
-            registrato_da_id INT DEFAULT NULL,
-            registrato_da_nome VARCHAR(150) DEFAULT NULL,
-            data_ora_prescrizione DATETIME DEFAULT CURRENT_TIMESTAMP,
-            data_ora_somministrazione DATETIME DEFAULT NULL,
-            FOREIGN KEY (paziente_id) REFERENCES pma_pazienti(id) ON DELETE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    ");
-
-    $columnsToCheck = [
-        'esito_uscita' => "VARCHAR(50) DEFAULT NULL",
-        'codice_assegnazione' => "VARCHAR(50) DEFAULT NULL",
-        'codice_scheda_areu' => "VARCHAR(50) DEFAULT NULL",
-        'codice_colore_missione' => "VARCHAR(20) DEFAULT NULL",
-        'codice_colore_uscita' => "VARCHAR(20) DEFAULT NULL",
-        'note_chiusura' => "TEXT DEFAULT NULL"
-    ];
-    foreach ($columnsToCheck as $col => $def) {
-        $chk = $pdo->query("SHOW COLUMNS FROM pma_pazienti LIKE '$col'");
-        if ($chk && $chk->rowCount() === 0) {
-            $pdo->exec("ALTER TABLE pma_pazienti ADD COLUMN $col $def");
-        }
-    }
-} catch (Exception $e) {
-    $error = "Errore database: " . $e->getMessage();
+try { PmaFase0::ensureSchema($pdo); } catch (Throwable $e) { error_log('PMA Fase0 schema: '.$e->getMessage()); $error='Errore database PMA.'; }
+$eventRow = PmaFase0::event($pdo, $eventId, false);
+if (!$eventRow) {
+    unset($_SESSION['active_event_id'], $_SESSION['active_event_name'], $_SESSION['is_pma_active']);
+    User::audit('pma_event_access_denied','pma',$eventId,'Evento non valido, PMA non attivo o tenant diverso');
+    http_response_code(403); exit('Evento PMA non disponibile per il contesto corrente.');
 }
-
-$volList = [];
-$mediciList = [];
-$infermieriList = [];
+$eventName = $eventRow['nome'] ?? $eventName;
+$_SESSION['active_event_name'] = $eventName;
+$volList = []; $mediciList = []; $infermieriList = [];
 try {
-    $stmtV = $pdo->prepare("
-        SELECT DISTINCT v.id, v.cognome, v.nome, v.specializzazione 
-        FROM volunteers v
-        JOIN event_volunteers ev ON v.id = ev.volunteer_id
-        WHERE ev.event_id = ? 
-          AND (
-                LOWER(TRIM(v.specializzazione)) LIKE '%medico%' 
-             OR LOWER(TRIM(v.specializzazione)) LIKE '%infermier%' 
-             OR LOWER(TRIM(v.specializzazione)) LIKE '%soccorritor%' 
-             OR LOWER(TRIM(v.specializzazione)) LIKE '%sanitar%'
-          )
-        ORDER BY v.cognome, v.nome
-    ");
-    $stmtV->execute([$eventId]);
-    $volList = $stmtV->fetchAll(PDO::FETCH_ASSOC);
-
-    if (empty($volList)) {
-        $stmtVAll = $pdo->query("
-            SELECT id, cognome, nome, specializzazione 
-            FROM volunteers 
-            WHERE LOWER(TRIM(specializzazione)) LIKE '%medico%' 
-               OR LOWER(TRIM(specializzazione)) LIKE '%infermier%' 
-               OR LOWER(TRIM(specializzazione)) LIKE '%soccorritor%' 
-               OR LOWER(TRIM(specializzazione)) LIKE '%sanitar%'
-            ORDER BY cognome, nome
-        ");
-        $volList = $stmtVAll->fetchAll(PDO::FETCH_ASSOC);
-    }
-
+    $volList = PmaFase0::clinicians($pdo, $eventId);
     foreach ($volList as $v) {
         $spec = strtolower($v['specializzazione'] ?? '');
-        if (strpos($spec, 'medico') !== false) {
-            $mediciList[] = $v;
-        }
-        if (strpos($spec, 'medico') !== false || strpos($spec, 'infermier') !== false) {
-            $infermieriList[] = $v;
-        }
+        if (strpos($spec, 'medico') !== false) $mediciList[] = $v;
+        if (strpos($spec, 'medico') !== false || strpos($spec, 'infermier') !== false) $infermieriList[] = $v;
     }
-} catch (Exception $ex) {
-    $volList = [];
-}
-
+} catch (Throwable $ex) { $volList = []; }
 $squadreList = [];
 try {
-    $stmtSq = $pdo->prepare("
-        SELECT id, nome_squadra, tipo_squadra, codice_squadra 
-        FROM event_squads 
-        WHERE event_id = ? 
-        ORDER BY nome_squadra
-    ");
-    $stmtSq->execute([$eventId]);
-    $squadreList = $stmtSq->fetchAll(PDO::FETCH_ASSOC);
-} catch (Exception $ex) {
-    $squadreList = [];
-}
+    $stmtSq = $pdo->prepare("SELECT id, nome_squadra, tipo_squadra, codice_squadra FROM event_squads WHERE event_id = ? ORDER BY nome_squadra");
+    $stmtSq->execute([$eventId]); $squadreList = $stmtSq->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $ex) { $squadreList = []; }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $token = $_POST['csrf_token'] ?? '';
     if (!hash_equals($_SESSION['csrf_token'] ?? '', $token)) {
         $error = "Sessione non valida o richiesta bloccata per sicurezza.";
-    } elseif ($isVolunteer) {
-        $error = "Accesso negato: il profilo volontario è in sola lettura.";
+    } elseif (!PmaFase0::event($pdo, $eventId, true)) {
+        $error = "Evento PMA non attivo o non modificabile nel contesto corrente.";
+        User::audit('pma_write_denied','pma',$eventId,'Evento non valido per scrittura');
     } else {
         $postAction = $_POST['action'] ?? '';
-
-        if ($postAction === 'accettazione_gate') {
-            if (!$canCreate) {
-                $error = "Accesso negato.";
-            } else {
-                $cognome = trim($_POST['cognome'] ?? 'Ignoto');
-                $nome = trim($_POST['nome'] ?? 'Ignoto');
-                if ($cognome === '') $cognome = 'Ignoto';
-                if ($nome === '') $nome = 'Ignoto';
-
-                $cf = strtoupper(trim($_POST['codice_fiscale'] ?? ''));
-                $dataNascita = !empty($_POST['data_nascita']) ? $_POST['data_nascita'] : null;
+        $requestId = PmaFase0::validRequestId($_POST['client_request_id'] ?? '');
+        try {
+            if ($postAction === 'accettazione_gate') {
+                if (!PmaFase0::canGate()) throw new RuntimeException('Accesso negato al gate PMA.');
+                $gateClinician = PmaFase0::clinicianById($volList, (int)($_POST['operatore_gate_id'] ?? 0));
+                if (!$gateClinician) throw new RuntimeException('Operatore di gate non assegnato a questo evento.');
+                $cognome = trim($_POST['cognome'] ?? 'Ignoto'); $nome = trim($_POST['nome'] ?? 'Ignoto');
+                if ($cognome === '') $cognome = 'Ignoto'; if ($nome === '') $nome = 'Ignoto';
+                $cf = strtoupper(preg_replace('/\s+/', '', trim($_POST['codice_fiscale'] ?? '')));
+                if ($cf !== '' && !preg_match('/^[A-Z0-9]{16}$/', $cf)) throw new RuntimeException('Codice fiscale non valido.');
+                $dataNascita = trim($_POST['data_nascita'] ?? '') ?: null;
+                if ($dataNascita !== null) {
+                    $dt = DateTimeImmutable::createFromFormat('Y-m-d', $dataNascita);
+                    if (!$dt || $dt->format('Y-m-d') !== $dataNascita || $dt > new DateTimeImmutable('today')) throw new RuntimeException('Data di nascita non valida.');
+                }
                 $sesso = $_POST['sesso'] ?? 'N.D.';
-                $eta = !empty($_POST['eta_presunta']) ? (int)$_POST['eta_presunta'] : null;
-                $segni = trim($_POST['segni_particolari'] ?? '');
-                $contaminato = isset($_POST['is_contaminato']) ? 1 : 0;
-                $triage = $_POST['codice_triage'] ?? 'P3';
-                $avpu = $_POST['stato_coscienza_avpu'] ?? 'Alert';
-                $mezzo = trim($_POST['mezzo_arrivo'] ?? '');
+                $etaErr = null; $eta = PmaFase0::intInRange($_POST['eta_presunta'] ?? '', 0, 130, 'Età', $etaErr);
+                $triage = $_POST['codice_triage'] ?? ''; $avpu = $_POST['stato_coscienza_avpu'] ?? 'Alert';
                 $statoOperativo = $_POST['stato_paziente'] ?? 'IN_ATTESA';
-
-                if ($triage === 'P1') {
-                    $statoOperativo = 'IN_VISITA';
+                if ($etaErr) throw new RuntimeException($etaErr);
+                if (!in_array($sesso, ['M','F','N.D.'], true) || !in_array($triage, ['P1','P2','P3','P0'], true)
+                    || !in_array($avpu, ['Alert','Verbal','Pain','Unresponsive'], true)
+                    || !in_array($statoOperativo, ['IN_ATTESA','IN_VISITA','ACCERTAMENTI','OSSERVAZIONE','PRONTO_USCITA'], true)) {
+                    throw new RuntimeException('Dati gate non validi.');
                 }
-
-                if ($cf && !$dataNascita && strlen($cf) >= 11) {
-                    $yy = substr($cf, 6, 2);
-                    $mChar = $cf[8];
-                    $dd = (int)substr($cf, 9, 2);
+                if ($triage === 'P1') $statoOperativo = 'IN_VISITA';
+                if ($cf && !$dataNascita) {
                     $months = ['A'=>1,'B'=>2,'C'=>3,'D'=>4,'E'=>5,'H'=>6,'L'=>7,'M'=>8,'P'=>9,'R'=>10,'S'=>11,'T'=>12];
-                    if (isset($months[$mChar])) {
-                        $m = $months[$mChar];
-                        if ($dd > 40) $dd -= 40;
-                        $y = (int)$yy + ((int)$yy > 30 ? 1900 : 2000);
-                        if (checkdate($m, $dd, $y)) {
-                            $dataNascita = sprintf('%04d-%02d-%02d', $y, $m, $dd);
-                        }
+                    $mChar = $cf[8] ?? ''; $dd = (int)substr($cf, 9, 2); if ($dd > 40) $dd -= 40;
+                    $yy = (int)substr($cf, 6, 2); $y = $yy + ($yy > 30 ? 1900 : 2000);
+                    if (isset($months[$mChar]) && checkdate($months[$mChar], $dd, $y)) $dataNascita = sprintf('%04d-%02d-%02d', $y, $months[$mChar], $dd);
+                }
+                if ($requestId) {
+                    $stDupReq = $pdo->prepare("SELECT id,codice_pma FROM pma_pazienti WHERE client_request_id=? AND event_id=?");
+                    $stDupReq->execute([$requestId,$eventId]); $already = $stDupReq->fetch(PDO::FETCH_ASSOC);
+                    if ($already) { $message = 'Paziente già registrato con codice '.$already['codice_pma']; goto post_done; }
+                }
+                $duplicate = null;
+                if ($cf !== '') {
+                    $st = $pdo->prepare("SELECT id,codice_pma FROM pma_pazienti WHERE event_id=? AND codice_fiscale=? ORDER BY id DESC LIMIT 1");
+                    $st->execute([$eventId,$cf]); $duplicate = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+                } elseif (strcasecmp($cognome,'Ignoto') !== 0 && $dataNascita) {
+                    $st = $pdo->prepare("SELECT id,codice_pma FROM pma_pazienti WHERE event_id=? AND LOWER(cognome)=LOWER(?) AND LOWER(nome)=LOWER(?) AND data_nascita=? ORDER BY id DESC LIMIT 1");
+                    $st->execute([$eventId,$cognome,$nome,$dataNascita]); $duplicate = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+                }
+                if ($duplicate && empty($_POST['conferma_duplicato'])) {
+                    throw new RuntimeException('Possibile duplicato già presente con codice '.$duplicate['codice_pma'].'. Verifica e conferma esplicitamente se è un altro paziente.');
+                }
+                $pdo->beginTransaction();
+                $codicePma = null; $pazienteId = null;
+                for ($attempt=0; $attempt<8; $attempt++) {
+                    $codicePma = 'PMA-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(4)));
+                    try {
+                        $pdo->prepare("INSERT INTO pma_pazienti
+                            (event_id,comitato_id,codice_pma,cognome,nome,codice_fiscale,data_nascita,sesso,eta_presunta,segni_particolari,is_contaminato,is_decontaminato,codice_triage_ingresso,codice_triage_attuale,stato_coscienza_avpu,mezzo_arrivo,stato_paziente,identita_stato,operatore_gate_id,operatore_gate_nome,client_request_id,ora_ingresso,created_at,updated_at)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW(),NOW())")
+                        ->execute([$eventId,PmaFase0::tenantId(),$codicePma,$cognome,$nome,$cf ?: null,$dataNascita,$sesso,$eta,trim($_POST['segni_particolari'] ?? '') ?: null,
+                            isset($_POST['is_contaminato']) ? 1 : 0, isset($_POST['is_contaminato']) ? 0 : 1,$triage,$triage,$avpu,trim($_POST['mezzo_arrivo'] ?? '') ?: null,$statoOperativo,
+                            (strcasecmp($cognome,'Ignoto')===0 && strcasecmp($nome,'Ignoto')===0) ? 'IGNOTA' : 'NOTA',
+                            (int)$gateClinician['id'],trim($gateClinician['cognome'].' '.$gateClinician['nome']),$requestId]);
+                        $pazienteId = (int)$pdo->lastInsertId(); break;
+                    } catch (PDOException $e) {
+                        if ($e->getCode() !== '23000' || $attempt === 7) throw $e;
                     }
                 }
-
-                $codicePma = 'PMA-' . date('Ymd') . '-' . strtoupper(substr(md5(uniqid()), 0, 5));
-
-                $stmt = $pdo->prepare("
-                    INSERT INTO pma_pazienti 
-                    (event_id, codice_pma, cognome, nome, codice_fiscale, data_nascita, sesso, eta_presunta, segni_particolari, is_contaminato, is_decontaminato, codice_triage_ingresso, codice_triage_attuale, stato_coscienza_avpu, mezzo_arrivo, stato_paziente, ora_ingresso) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-                ");
-                $stmt->execute([
-                    $eventId, $codicePma, $cognome, $nome, $cf ?: null, $dataNascita, $sesso, $eta, $segni ?: null, 
-                    $contaminato, $contaminato ? 0 : 1, $triage, $triage, $avpu, $mezzo ?: null, $statoOperativo
-                ]);
-
-                $pazienteId = $pdo->lastInsertId();
-
-                $pdo->prepare("
-                    INSERT INTO pma_diario_clinico (paziente_id, codice_triage_momento, note_evoluzione, operatore_id, operatore_nome, operatore_ruolo) 
-                    VALUES (?, ?, ?, ?, ?, ?)
-                ")->execute([$pazienteId, $triage, "Ingresso al Gate PMA e primo triage. Stato operativo iniziale: " . $statoOperativo, $userId, $userName, $userRole]);
-
-                $message = "Paziente registrato con codice " . $codicePma;
-            }
-        } 
-        elseif ($postAction === 'aggiorna_anagrafica_clinica') {
-            if ($canModify) {
-                $pazId = (int)$_POST['paziente_id'];
-                $peso = !empty($_POST['peso']) ? (float)$_POST['peso'] : null;
-                $altezza = !empty($_POST['altezza']) ? (int)$_POST['altezza'] : null;
-                $allergie = trim($_POST['allergie'] ?? '');
-                $patologie = trim($_POST['patologie_croniche'] ?? '');
-                $terapie = trim($_POST['terapie_corso'] ?? '');
-                $sintomi = trim($_POST['sintomi'] ?? '');
-                $diagnosi = trim($_POST['diagnosi'] ?? '');
-                $trattamenti = trim($_POST['trattamenti'] ?? '');
-
-                $pdo->prepare("
-                    UPDATE pma_pazienti 
-                    SET peso = ?, altezza = ?, allergie = ?, patologie_croniche = ?, terapie_corso = ?, sintomi = ?, diagnosi = ?, trattamenti = ? 
-                    WHERE id = ? AND event_id = ?
-                ")->execute([$peso, $altezza, $allergie ?: null, $patologie ?: null, $terapie ?: null, $sintomi ?: null, $diagnosi ?: null, $trattamenti ?: null, $pazId, $eventId]);
-                $message = "Scheda clinica e anagrafica aggiornate.";
-            }
-        }
-        elseif ($postAction === 'aggiorna_stato_e_triage') {
-            if ($canModify) {
-                $pazId = (int)$_POST['paziente_id'];
-                $triageNuovo = $_POST['codice_triage_attuale'] ?? '';
-                $nuovoStato = trim($_POST['stato_paziente'] ?? '');
-                $motivazione = trim($_POST['motivazione_cambio'] ?? '');
-                $statiPermessi = ['IN_ATTESA', 'IN_VISITA', 'ACCERTAMENTI', 'OSSERVAZIONE', 'PRONTO_USCITA', 'CHIUSO'];
-
-                if ($triageNuovo === 'P1') {
-                    $nuovoStato = 'IN_VISITA';
+                $pdo->prepare("INSERT INTO pma_diario_clinico (paziente_id,codice_triage_momento,note_evoluzione,operatore_id,operatore_nome,operatore_ruolo,recorded_at) VALUES (?,?,?,?,?,?,NOW())")
+                    ->execute([$pazienteId,$triage,'Ingresso al Gate PMA e primo triage. Stato operativo iniziale: '.$statoOperativo.'. Operatore gate: '.trim($gateClinician['cognome'].' '.$gateClinician['nome']),$userId,$userName,$userRole]);
+                $pdo->commit();
+                User::audit('pma_gate_create','pma_paziente',$pazienteId,'codice='.$codicePma.' triage='.$triage);
+                $message = 'Paziente registrato con codice '.$codicePma;
+            } elseif (in_array($postAction, ['aggiorna_anagrafica_clinica','aggiorna_stato_e_triage','registra_diario','prescrivi_farmaco','somministra_terapia','correggi_somministrazione','annulla_prescrizione','chiudi_scheda_paziente','riapri_scheda_paziente','correggi_identita','aggiungi_addendum'], true)) {
+                $pazId = (int)($_POST['paziente_id'] ?? 0);
+                $presc = null;
+                if (in_array($postAction, ['somministra_terapia','correggi_somministrazione','annulla_prescrizione'], true)) {
+                    $presc = PmaFase0::prescription($pdo, (int)($_POST['prescrizione_id'] ?? 0), $eventId, false);
+                    if (!$presc) throw new RuntimeException('Prescrizione non trovata in questo evento.');
+                    $pazId = (int)$presc['paziente_id'];
                 }
-
-                if (in_array($triageNuovo, ['P1', 'P2', 'P3', 'P0']) && in_array($nuovoStato, $statiPermessi)) {
-                    $pdo->prepare("
-                        UPDATE pma_pazienti 
-                        SET codice_triage_attuale = ?, stato_paziente = ?, ora_evacuazione = IF(? = 'CHIUSO', NOW(), ora_evacuazione)
-                        WHERE id = ? AND event_id = ?
-                    ")->execute([$triageNuovo, $nuovoStato, $nuovoStato, $pazId, $eventId]);
-
-                    $noteDiario = "Aggiornamento stato e triage: Triage " . $triageNuovo . " | Stato " . formatStatoPaziente($nuovoStato) . (!empty($motivazione) ? " - Motivazione: " . $motivazione : "");
-
-                    $pdo->prepare("
-                        INSERT INTO pma_diario_clinico 
-                        (paziente_id, codice_triage_momento, note_evoluzione, operatore_id, operatore_nome, operatore_ruolo) 
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    ")->execute([$pazId, $triageNuovo, $noteDiario, $userId, $userName, $userRole]);
-
-                    $message = "Stato operativo e codice di triage aggiornati correttamente.";
-                } else {
-                    $error = "Dati non validi per l'aggiornamento.";
+                $patient = PmaFase0::patient($pdo, $pazId, $eventId, false);
+                if (!$patient) throw new RuntimeException('Paziente non trovato in questo evento.');
+                $isClosedPatient = (($patient['stato_paziente'] ?? '') === 'CHIUSO');
+                $allowedClosed = ['riapri_scheda_paziente','correggi_identita','aggiungi_addendum'];
+                if ($isClosedPatient && !in_array($postAction, $allowedClosed, true)) {
+                    throw new RuntimeException('Scheda chiusa immutabile: usa addendum o riapertura motivata da responsabile.');
                 }
-            }
-        }
-        elseif ($postAction === 'registra_diario') {
-            if ($canCreate || $canModify) {
-                $pazId = (int)$_POST['paziente_id'];
-                $triageNuovo = $_POST['codice_triage_attuale'];
-                $paSist = !empty($_POST['pa_sistolica']) ? (int)$_POST['pa_sistolica'] : null;
-                $paDiast = !empty($_POST['pa_diastolica']) ? (int)$_POST['pa_diastolica'] : null;
-                $fc = !empty($_POST['frequenza_cardiaca']) ? (int)$_POST['frequenza_cardiaca'] : null;
-                $fr = !empty($_POST['frequenza_respiratoria']) ? (int)$_POST['frequenza_respiratoria'] : null;
-                $spo2A = !empty($_POST['spo2_aria']) ? (int)$_POST['spo2_aria'] : null;
-                $spo2O2 = !empty($_POST['spo2_o2']) ? (int)$_POST['spo2_o2'] : null;
-                $gcs = !empty($_POST['gcs']) ? (int)$_POST['gcs'] : null;
-                $temp = !empty($_POST['temperatura']) ? (float)$_POST['temperatura'] : null;
-                $etco2 = !empty($_POST['etco2']) ? (float)$_POST['etco2'] : null;
-                $glicemia = !empty($_POST['glicemia']) ? (int)$_POST['glicemia'] : null;
-                $dolore = isset($_POST['dolore']) && $_POST['dolore'] !== '' ? (int)$_POST['dolore'] : null;
-                $note = trim($_POST['note_evoluzione'] ?? '');
-
-                $pdo->prepare("
-                    INSERT INTO pma_diario_clinico 
-                    (paziente_id, codice_triage_momento, pa_sistolica, pa_diastolica, frequenza_cardiaca, frequenza_respiratoria, spo2_aria, spo2_o2, gcs, temperatura, etco2, glicemia, dolore, note_evoluzione, operatore_id, operatore_nome, operatore_ruolo) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ")->execute([$pazId, $triageNuovo, $paSist, $paDiast, $fc, $fr, $spo2A, $spo2O2, $gcs, $temp, $etco2, $glicemia, $dolore, $note, $userId, $userName, $userRole]);
-
-                $forzaInVisita = ($triageNuovo === 'P1');
-                $sqlUpP = "UPDATE pma_pazienti SET codice_triage_attuale = ?";
-                $paramsUpP = [$triageNuovo];
-
-                if ($forzaInVisita) {
-                    $sqlUpP .= ", stato_paziente = 'IN_VISITA'";
-                }
-
-                $sqlUpP .= " WHERE id = ? AND event_id = ?";
-                $paramsUpP[] = $pazId;
-                $paramsUpP[] = $eventId;
-
-                $pdo->prepare($sqlUpP)->execute($paramsUpP);
-                $message = "Rivalutazione clinica registrata correttamente.";
-            }
-        } 
-        elseif ($postAction === 'prescrivi_farmaco') {
-            $pazId = (int)$_POST['paziente_id'];
-            $farmaco = trim($_POST['farmaco'] ?? '');
-            $dose = trim($_POST['dose_prescritta'] ?? '');
-            $via = trim($_POST['via_somministrazione'] ?? '');
-            $medicoIdInput = (int)($_POST['medico_id'] ?? 0);
-            $dataOraPrescrizione = trim($_POST['data_ora_prescrizione'] ?? '');
-
-            if ($farmaco !== '' && $dose !== '' && $medicoIdInput > 0) {
-                $medicoNomeTrovato = "Medico Evento";
-                foreach ($volList as $v) {
-                    if ((int)$v['id'] === $medicoIdInput) {
-                        $medicoNomeTrovato = $v['cognome'] . ' ' . $v['nome'];
-                        break;
+                if ($postAction === 'aggiorna_anagrafica_clinica') {
+                    if (!PmaFase0::canClinicalWrite()) throw new RuntimeException('Accesso negato alla scheda clinica.');
+                    $err = null;
+                    $peso = PmaFase0::floatInRange($_POST['peso'] ?? '', 0.1, 500, 'Peso', $err);
+                    $altezza = PmaFase0::intInRange($_POST['altezza'] ?? '', 20, 260, 'Altezza', $err);
+                    if ($err) throw new RuntimeException($err);
+                    $new = ['peso'=>$peso,'altezza'=>$altezza,'allergie'=>trim($_POST['allergie'] ?? '') ?: null,
+                        'patologie_croniche'=>trim($_POST['patologie_croniche'] ?? '') ?: null,'terapie_corso'=>trim($_POST['terapie_corso'] ?? '') ?: null,
+                        'sintomi'=>trim($_POST['sintomi'] ?? '') ?: null,'diagnosi'=>trim($_POST['diagnosi'] ?? '') ?: null,'trattamenti'=>trim($_POST['trattamenti'] ?? '') ?: null];
+                    $pdo->beginTransaction();
+                    $locked = PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$locked || $locked['stato_paziente']==='CHIUSO') throw new RuntimeException('Scheda non modificabile.');
+                    $old = array_intersect_key($locked, $new);
+                    $pdo->prepare("UPDATE pma_pazienti SET peso=?,altezza=?,allergie=?,patologie_croniche=?,terapie_corso=?,sintomi=?,diagnosi=?,trattamenti=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=?")
+                        ->execute([$new['peso'],$new['altezza'],$new['allergie'],$new['patologie_croniche'],$new['terapie_corso'],$new['sintomi'],$new['diagnosi'],$new['trattamenti'],$pazId,$eventId]);
+                    PmaFase0::addendum($pdo,$pazId,'CLINICO',null,['prima'=>$old,'dopo'=>$new],$requestId);
+                    $pdo->commit(); User::audit('pma_clinical_update','pma_paziente',$pazId,'campi='.implode(',',array_keys($new)));
+                    $message = 'Scheda clinica aggiornata con storia tracciata.';
+                } elseif ($postAction === 'aggiorna_stato_e_triage') {
+                    if (!PmaFase0::canClinicalWrite()) throw new RuntimeException('Accesso negato.');
+                    $triageNuovo = $_POST['codice_triage_attuale'] ?? ''; $nuovoStato = trim($_POST['stato_paziente'] ?? '');
+                    $motivazione = trim($_POST['motivazione_cambio'] ?? '');
+                    if (!in_array($triageNuovo,['P1','P2','P3','P0'],true) || !in_array($nuovoStato,['IN_ATTESA','IN_VISITA','ACCERTAMENTI','OSSERVAZIONE','PRONTO_USCITA'],true) || $motivazione==='') {
+                        throw new RuntimeException('Triage, stato o motivazione non validi. La chiusura usa il modulo dedicato.');
                     }
+                    if ($triageNuovo === 'P1') $nuovoStato = 'IN_VISITA';
+                    $pdo->beginTransaction();
+                    $locked = PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$locked || $locked['stato_paziente']==='CHIUSO') throw new RuntimeException('Scheda non modificabile.');
+                    $pdo->prepare("UPDATE pma_pazienti SET codice_triage_attuale=?,stato_paziente=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=?")
+                        ->execute([$triageNuovo,$nuovoStato,$pazId,$eventId]);
+                    $pdo->prepare("INSERT INTO pma_diario_clinico (paziente_id,codice_triage_momento,note_evoluzione,operatore_id,operatore_nome,operatore_ruolo,client_request_id,recorded_at) VALUES (?,?,?,?,?,?,?,NOW())")
+                        ->execute([$pazId,$triageNuovo,'Aggiornamento stato e triage: '.$locked['codice_triage_attuale'].'/'.$locked['stato_paziente'].' -> '.$triageNuovo.'/'.$nuovoStato.' - Motivazione: '.$motivazione,$userId,$userName,$userRole,$requestId]);
+                    $pdo->commit(); User::audit('pma_state_update','pma_paziente',$pazId,'triage='.$triageNuovo.' stato='.$nuovoStato);
+                    $message = 'Stato operativo e codice di triage aggiornati.';
+                } elseif ($postAction === 'registra_diario') {
+                    if (!PmaFase0::canClinicalWrite()) throw new RuntimeException('Accesso negato al diario clinico.');
+                    $triageNuovo = $_POST['codice_triage_attuale'] ?? ''; $note = trim($_POST['note_evoluzione'] ?? '');
+                    if (!in_array($triageNuovo,['P1','P2','P3','P0'],true) || $note==='') throw new RuntimeException('Triage e note sono obbligatori.');
+                    $err=null;
+                    $vals = [
+                        PmaFase0::intInRange($_POST['pa_sistolica'] ?? '',20,300,'PA sistolica',$err),
+                        PmaFase0::intInRange($_POST['pa_diastolica'] ?? '',10,200,'PA diastolica',$err),
+                        PmaFase0::intInRange($_POST['frequenza_cardiaca'] ?? '',0,300,'Frequenza cardiaca',$err),
+                        PmaFase0::intInRange($_POST['frequenza_respiratoria'] ?? '',0,80,'Frequenza respiratoria',$err),
+                        PmaFase0::intInRange($_POST['spo2_aria'] ?? '',0,100,'SpO2 aria',$err),
+                        PmaFase0::intInRange($_POST['spo2_o2'] ?? '',0,100,'SpO2 O2',$err),
+                        PmaFase0::intInRange($_POST['gcs'] ?? '',3,15,'GCS',$err),
+                        PmaFase0::floatInRange($_POST['temperatura'] ?? '',25,45,'Temperatura',$err),
+                        PmaFase0::floatInRange($_POST['etco2'] ?? '',0,150,'EtCO2',$err),
+                        PmaFase0::intInRange($_POST['glicemia'] ?? '',0,1000,'Glicemia',$err),
+                        PmaFase0::intInRange($_POST['dolore'] ?? '',0,10,'Dolore',$err),
+                    ];
+                    if ($err) throw new RuntimeException($err);
+                    if ($vals[0] !== null && $vals[1] !== null && $vals[1] > $vals[0]) throw new RuntimeException('PA diastolica superiore alla sistolica.');
+                    $pdo->beginTransaction();
+                    $locked = PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$locked || $locked['stato_paziente']==='CHIUSO') throw new RuntimeException('Scheda non modificabile.');
+                    $pdo->prepare("INSERT INTO pma_diario_clinico (paziente_id,codice_triage_momento,pa_sistolica,pa_diastolica,frequenza_cardiaca,frequenza_respiratoria,spo2_aria,spo2_o2,gcs,temperatura,etco2,glicemia,dolore,note_evoluzione,operatore_id,operatore_nome,operatore_ruolo,client_request_id,recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())")
+                        ->execute(array_merge([$pazId,$triageNuovo],$vals,[$note,$userId,$userName,$userRole,$requestId]));
+                    $sql = "UPDATE pma_pazienti SET codice_triage_attuale=?,version=version+1,updated_at=NOW()";
+                    if ($triageNuovo==='P1') $sql .= ",stato_paziente='IN_VISITA'";
+                    $sql .= " WHERE id=? AND event_id=?";
+                    $pdo->prepare($sql)->execute([$triageNuovo,$pazId,$eventId]);
+                    $pdo->commit(); User::audit('pma_diary_create','pma_paziente',$pazId,'triage='.$triageNuovo);
+                    $message = 'Rivalutazione clinica registrata.';
+                } elseif ($postAction === 'prescrivi_farmaco') {
+                    if (!PmaFase0::canPrescribe()) throw new RuntimeException('Accesso negato alla prescrizione.');
+                    $farmaco=trim($_POST['farmaco'] ?? ''); $dose=trim($_POST['dose_prescritta'] ?? ''); $via=trim($_POST['via_somministrazione'] ?? '');
+                    $medico=PmaFase0::clinicianById($volList,(int)($_POST['medico_id'] ?? 0),'medico');
+                    $when=PmaFase0::validateDateTime($_POST['data_ora_prescrizione'] ?? '');
+                    if ($farmaco===''||$dose===''||$via===''||!$medico||$when===false) throw new RuntimeException('Prescrizione incompleta, medico non assegnato o data non valida.');
+                    $pdo->beginTransaction();
+                    $locked=PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$locked || $locked['stato_paziente']==='CHIUSO') throw new RuntimeException('Scheda non modificabile.');
+                    $pdo->prepare("INSERT INTO pma_prescrizioni (paziente_id,farmaco,dose_prescritta,via_somministrazione,medico_id,medico_volunteer_id,medico_nome,stato,data_ora_prescrizione,client_request_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'da_somministrare',?,?,NOW(),NOW())")
+                        ->execute([$pazId,$farmaco,$dose,$via,(int)$medico['id'],(int)$medico['id'],trim($medico['cognome'].' '.$medico['nome']),$when ?: date('Y-m-d H:i:s'),$requestId]);
+                    $pdo->commit(); User::audit('pma_prescription_create','pma_paziente',$pazId,'medico_volunteer_id='.(int)$medico['id']);
+                    $message='Prescrizione registrata.';
+                } elseif ($postAction === 'somministra_terapia') {
+                    if (!PmaFase0::canAdminister()) throw new RuntimeException('Accesso negato alla somministrazione.');
+                    $sanitario=PmaFase0::clinicianById($volList,(int)($_POST['somministratore_id'] ?? 0),'somministratore');
+                    $when=PmaFase0::validateDateTime($_POST['data_ora_somministrazione'] ?? '');
+                    if (!$sanitario || $when===false) throw new RuntimeException('Sanitario non assegnato o data non valida.');
+                    $pdo->beginTransaction();
+                    $lockedPatient=PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    $lockedPresc=PmaFase0::prescription($pdo,(int)$presc['id'],$eventId,true);
+                    if (!$lockedPatient || $lockedPatient['stato_paziente']==='CHIUSO' || !$lockedPresc) throw new RuntimeException('Scheda o prescrizione non modificabile.');
+                    if (($lockedPresc['stato'] ?? '') !== 'da_somministrare') throw new RuntimeException('Prescrizione già somministrata o annullata: usa correzione tracciata.');
+                    $when = $when ?: date('Y-m-d H:i:s');
+                    $pdo->prepare("INSERT INTO pma_somministrazioni (prescrizione_id,paziente_id,tipo,stato,somministrata_da_volunteer_id,somministrata_da_nome,registrato_da_user_id,registrato_da_nome,dose_snapshot,via_snapshot,data_ora_somministrazione,client_request_id,recorded_at,created_at) VALUES (?,?,'SOMMINISTRAZIONE','VALIDA',?,?,?,?,?,?,?,?,NOW(),NOW())")
+                        ->execute([(int)$presc['id'],$pazId,(int)$sanitario['id'],trim($sanitario['cognome'].' '.$sanitario['nome']),$userId,$userName,$lockedPresc['dose_prescritta'],$lockedPresc['via_somministrazione'],$when,$requestId]);
+                    $upd=$pdo->prepare("UPDATE pma_prescrizioni SET stato='somministrato',somministrata_da_id=?,somministrata_da_volunteer_id=?,somministrata_da_nome=?,registrato_da_id=?,registrato_da_nome=?,data_ora_somministrazione=?,updated_at=NOW() WHERE id=? AND stato='da_somministrare'");
+                    $upd->execute([(int)$sanitario['id'],(int)$sanitario['id'],trim($sanitario['cognome'].' '.$sanitario['nome']),$userId,$userName,$when,(int)$presc['id']]);
+                    if ($upd->rowCount()!==1) throw new RuntimeException('Somministrazione concorrente rilevata.');
+                    $pdo->commit(); User::audit('pma_administration_create','pma_prescrizione',(int)$presc['id'],'paziente_id='.$pazId);
+                    $message='Somministrazione registrata in modo append-only.';
+                } elseif ($postAction === 'correggi_somministrazione') {
+                    if (!PmaFase0::isManager()) throw new RuntimeException('Correzione somministrazione riservata a responsabile/amministratore.');
+                    $motivo=trim($_POST['motivo_correzione'] ?? '');
+                    $sanitario=PmaFase0::clinicianById($volList,(int)($_POST['somministratore_id'] ?? 0),'somministratore');
+                    $when=PmaFase0::validateDateTime($_POST['data_ora_somministrazione'] ?? '');
+                    if ($motivo===''||!$sanitario||$when===false) throw new RuntimeException('Motivo, sanitario assegnato e data valida sono obbligatori.');
+                    $pdo->beginTransaction();
+                    $lockedPresc=PmaFase0::prescription($pdo,(int)$presc['id'],$eventId,true);
+                    if (!$lockedPresc || ($lockedPresc['stato'] ?? '')!=='somministrato') throw new RuntimeException('Nessuna somministrazione valida da correggere.');
+                    $stOld=$pdo->prepare("SELECT * FROM pma_somministrazioni WHERE prescrizione_id=? AND stato='VALIDA' ORDER BY recorded_at DESC,id DESC LIMIT 1 FOR UPDATE");
+                    $stOld->execute([(int)$presc['id']]); $old=$stOld->fetch(PDO::FETCH_ASSOC);
+                    if (!$old) throw new RuntimeException('Storico somministrazione non trovato.');
+                    $pdo->prepare("UPDATE pma_somministrazioni SET stato='ANNULLATA',motivo_correzione=? WHERE id=? AND stato='VALIDA'")->execute([$motivo,(int)$old['id']]);
+                    $when=$when ?: date('Y-m-d H:i:s');
+                    $pdo->prepare("INSERT INTO pma_somministrazioni (prescrizione_id,paziente_id,tipo,stato,somministrata_da_volunteer_id,somministrata_da_nome,registrato_da_user_id,registrato_da_nome,dose_snapshot,via_snapshot,data_ora_somministrazione,correzione_di_uuid,motivo_correzione,client_request_id,recorded_at,created_at) VALUES (?,?,'CORREZIONE','VALIDA',?,?,?,?,?,?,?,?,?,?,NOW(),NOW())")
+                        ->execute([(int)$presc['id'],$pazId,(int)$sanitario['id'],trim($sanitario['cognome'].' '.$sanitario['nome']),$userId,$userName,$lockedPresc['dose_prescritta'],$lockedPresc['via_somministrazione'],$when,$old['sync_uuid'] ?? null,$motivo,$requestId]);
+                    $pdo->prepare("UPDATE pma_prescrizioni SET somministrata_da_id=?,somministrata_da_volunteer_id=?,somministrata_da_nome=?,registrato_da_id=?,registrato_da_nome=?,data_ora_somministrazione=?,updated_at=NOW() WHERE id=?")
+                        ->execute([(int)$sanitario['id'],(int)$sanitario['id'],trim($sanitario['cognome'].' '.$sanitario['nome']),$userId,$userName,$when,(int)$presc['id']]);
+                    PmaFase0::addendum($pdo,$pazId,'CORREZIONE',$motivo,['prescrizione_id'=>(int)$presc['id'],'somministrazione_precedente_id'=>(int)$old['id']],null);
+                    $pdo->commit(); User::audit('pma_administration_correct','pma_prescrizione',(int)$presc['id'],'paziente_id='.$pazId);
+                    $message='Correzione registrata senza cancellare lo storico.';
+                } elseif ($postAction === 'annulla_prescrizione') {
+                    if (!PmaFase0::isManager()) throw new RuntimeException('Annullamento prescrizione riservato a responsabile/amministratore.');
+                    $motivo=trim($_POST['motivo_correzione'] ?? '');
+                    if ($motivo==='') throw new RuntimeException('Motivo obbligatorio.');
+                    $pdo->beginTransaction();
+                    $lockedPresc=PmaFase0::prescription($pdo,(int)$presc['id'],$eventId,true);
+                    if (!$lockedPresc || ($lockedPresc['stato'] ?? '')!=='da_somministrare') throw new RuntimeException('Solo una prescrizione non somministrata può essere annullata.');
+                    $pdo->prepare("UPDATE pma_prescrizioni SET stato='annullata',annullata_at=NOW(),annullata_da_user_id=?,annullamento_motivo=?,updated_at=NOW() WHERE id=? AND stato='da_somministrare'")
+                        ->execute([$userId,$motivo,(int)$presc['id']]);
+                    PmaFase0::addendum($pdo,$pazId,'CORREZIONE',$motivo,['prescrizione_annullata_id'=>(int)$presc['id']],$requestId);
+                    $pdo->commit(); User::audit('pma_prescription_cancel','pma_prescrizione',(int)$presc['id'],'paziente_id='.$pazId);
+                    $message='Prescrizione annullata con traccia.';
+                } elseif ($postAction === 'correggi_identita') {
+                    if (!PmaFase0::canCorrectIdentity()) throw new RuntimeException('Accesso negato alla correzione identità.');
+                    $motivo=trim($_POST['motivo_correzione'] ?? '');
+                    $cognome=trim($_POST['cognome'] ?? ''); $nome=trim($_POST['nome'] ?? '');
+                    $cf=strtoupper(preg_replace('/\s+/','',trim($_POST['codice_fiscale'] ?? '')));
+                    $dataNascita=trim($_POST['data_nascita'] ?? '') ?: null; $sesso=$_POST['sesso'] ?? 'N.D.';
+                    $err=null; $eta=PmaFase0::intInRange($_POST['eta_presunta'] ?? '',0,130,'Età',$err);
+                    $statoIdentita=$_POST['identita_stato'] ?? 'NOTA';
+                    if ($motivo===''||$cognome===''||$nome===''||$err||!in_array($sesso,['M','F','N.D.'],true)||!in_array($statoIdentita,['IGNOTA','PRESUNTA','NOTA'],true)) throw new RuntimeException('Dati identità o motivo non validi.');
+                    if ($cf!=='' && !preg_match('/^[A-Z0-9]{16}$/',$cf)) throw new RuntimeException('Codice fiscale non valido.');
+                    if ($dataNascita) { $dt=DateTimeImmutable::createFromFormat('Y-m-d',$dataNascita); if(!$dt||$dt->format('Y-m-d')!==$dataNascita||$dt>new DateTimeImmutable('today')) throw new RuntimeException('Data nascita non valida.'); }
+                    if ($cf!=='') {
+                        $st=$pdo->prepare("SELECT id,codice_pma FROM pma_pazienti WHERE event_id=? AND codice_fiscale=? AND id<>? LIMIT 1");
+                        $st->execute([$eventId,$cf,$pazId]); $dup=$st->fetch(PDO::FETCH_ASSOC);
+                        if ($dup) throw new RuntimeException('Codice fiscale già presente su scheda '.$dup['codice_pma'].': possibile duplicato, non unisco automaticamente.');
+                    }
+                    $pdo->beginTransaction();
+                    $locked=PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$locked) throw new RuntimeException('Paziente non trovato.');
+                    $old=array_intersect_key($locked,array_flip(['cognome','nome','codice_fiscale','data_nascita','sesso','eta_presunta','identita_stato','segni_particolari']));
+                    $new=['cognome'=>$cognome,'nome'=>$nome,'codice_fiscale'=>$cf?:null,'data_nascita'=>$dataNascita,'sesso'=>$sesso,'eta_presunta'=>$eta,'identita_stato'=>$statoIdentita,'segni_particolari'=>trim($_POST['segni_particolari'] ?? '')?:null];
+                    $pdo->prepare("UPDATE pma_pazienti SET cognome=?,nome=?,codice_fiscale=?,data_nascita=?,sesso=?,eta_presunta=?,identita_stato=?,segni_particolari=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=?")
+                        ->execute([$cognome,$nome,$cf?:null,$dataNascita,$sesso,$eta,$statoIdentita,$new['segni_particolari'],$pazId,$eventId]);
+                    PmaFase0::addendum($pdo,$pazId,'IDENTITA',$motivo,['prima'=>$old,'dopo'=>$new],$requestId);
+                    $pdo->commit(); User::audit('pma_identity_correct','pma_paziente',$pazId,'stato='.$statoIdentita);
+                    $message='Identità corretta con storia tracciata.';
+                } elseif ($postAction === 'aggiungi_addendum') {
+                    if (!PmaFase0::canClinicalWrite()) throw new RuntimeException('Accesso negato.');
+                    $motivo=trim($_POST['motivo_correzione'] ?? ''); $testo=trim($_POST['testo_addendum'] ?? '');
+                    if ($motivo===''||$testo==='') throw new RuntimeException('Motivo e testo addendum obbligatori.');
+                    $pdo->beginTransaction();
+                    PmaFase0::addendum($pdo,$pazId,'CLINICO',$motivo,['testo'=>$testo],$requestId);
+                    $pdo->commit(); User::audit('pma_addendum_create','pma_paziente',$pazId,'');
+                    $message='Addendum registrato.';
+                } elseif ($postAction === 'riapri_scheda_paziente') {
+                    if (!PmaFase0::canReopen()) throw new RuntimeException('Riapertura riservata a responsabile/amministratore.');
+                    $motivo=trim($_POST['motivo_correzione'] ?? '');
+                    if (!$isClosedPatient || $motivo==='') throw new RuntimeException('Scheda non chiusa o motivo mancante.');
+                    $pdo->beginTransaction();
+                    $locked=PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$locked || $locked['stato_paziente']!=='CHIUSO') throw new RuntimeException('Scheda non chiusa.');
+                    $old=array_intersect_key($locked,array_flip(['stato_paziente','esito_uscita','ospedale_destinazione','vettore_evacuazione','note_chiusura','ora_evacuazione','chiuso_at']));
+                    $pdo->prepare("UPDATE pma_pazienti SET stato_paziente='OSSERVAZIONE',riaperta_at=NOW(),riaperta_da_user_id=?,riapertura_motivo=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=? AND stato_paziente='CHIUSO'")
+                        ->execute([$userId,$motivo,$pazId,$eventId]);
+                    PmaFase0::addendum($pdo,$pazId,'RIAPERTURA',$motivo,['chiusura_precedente'=>$old],$requestId);
+                    $pdo->commit(); User::audit('pma_reopen','pma_paziente',$pazId,'');
+                    $message='Scheda riaperta; chiusura precedente conservata nella storia.';
+                } elseif ($postAction === 'chiudi_scheda_paziente') {
+                    if (!PmaFase0::canClose()) throw new RuntimeException('Chiusura riservata a responsabile/amministratore.');
+                    $esito=trim($_POST['esito_uscita'] ?? '');
+                    if (!in_array($esito,['TRASFERIMENTO_OSPEDALE','DIMESSO_DOMICILIO','RIFIUTO_TRATTAMENTO','DECEDUTO'],true)) throw new RuntimeException('Esito non valido.');
+                    $ospedale=trim($_POST['ospedale_destinazione'] ?? ''); $vettore=trim($_POST['vettore_evacuazione'] ?? '');
+                    $codiceAssegnazione=trim($_POST['codice_assegnazione'] ?? ''); $codiceSchedaAreu=trim($_POST['codice_scheda_areu'] ?? '');
+                    $codiceColoreMissione=trim($_POST['codice_colore_missione'] ?? ''); $coloreUscita=trim($_POST['codice_colore_uscita'] ?? '');
+                    $noteChiusura=trim($_POST['note_chiusura'] ?? '');
+                    if ($esito==='TRASFERIMENTO_OSPEDALE' && ($ospedale===''||$vettore===''||!in_array($codiceColoreMissione,['ROSSO','GIALLO','VERDE','BIANCO'],true))) throw new RuntimeException('Trasferimento: ospedale, mezzo e colore missione obbligatori.');
+                    if ($esito==='DIMESSO_DOMICILIO' && !in_array($coloreUscita,['BIANCO','VERDE','GIALLO'],true)) throw new RuntimeException('Dimissione: codice colore obbligatorio.');
+                    if ($esito==='DECEDUTO') {
+                        $oraDecesso=trim($_POST['ora_decesso'] ?? ''); $autorita=trim($_POST['autorita_avvisate'] ?? '');
+                        $noteDecesso=trim($_POST['note_decesso'] ?? ''); $medicoAccId=(int)($_POST['decesso_medico_id'] ?? 0);
+                        $medicoEsterno=trim($_POST['decesso_medico_esterno'] ?? ''); $codiceMissDecesso=trim($_POST['decesso_codice_missione'] ?? '');
+                        $medico=PmaFase0::clinicianById($volList,$medicoAccId,'medico');
+                        if ($oraDecesso==='' || (!$medico && $medicoEsterno==='') || $autorita==='') throw new RuntimeException('Decesso: ora accertamento, medico accertatore e autorità obbligatori.');
+                        $medicoStr=$medico ? 'Dott. '.trim($medico['cognome'].' '.$medico['nome']).' (Medico Evento)' : 'Dott. '.$medicoEsterno.' (Esterno / AREU)';
+                        if ($codiceMissDecesso!=='') $codiceAssegnazione=$codiceMissDecesso;
+                        $noteChiusura=trim('DECEDUTO IN LOCO (CODICE NERO). Ora accertamento: '.$oraDecesso.' | Medico Accertatore: '.$medicoStr.($codiceMissDecesso?' | Codice Missione: '.$codiceMissDecesso:'').' | Autorità: '.$autorita.($noteDecesso?' | Note: '.$noteDecesso:'').($noteChiusura?' | '.$noteChiusura:''));
+                    }
+                    $pdo->beginTransaction();
+                    $locked=PmaFase0::patient($pdo,$pazId,$eventId,true);
+                    if (!$locked || $locked['stato_paziente']==='CHIUSO') throw new RuntimeException('Scheda già chiusa o non trovata.');
+                    $upd=$pdo->prepare("UPDATE pma_pazienti SET stato_paziente='CHIUSO',codice_triage_attuale=IF(?='DECEDUTO','P0',codice_triage_attuale),esito_uscita=?,ospedale_destinazione=?,vettore_evacuazione=?,codice_assegnazione=?,codice_scheda_areu=?,codice_colore_missione=?,codice_colore_uscita=?,note_chiusura=?,ora_evacuazione=NOW(),chiuso_at=NOW(),chiuso_da_user_id=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=? AND stato_paziente<>'CHIUSO'");
+                    $upd->execute([$esito,$esito,$ospedale?:null,$vettore?:null,$codiceAssegnazione?:null,$codiceSchedaAreu?:null,$codiceColoreMissione?:null,$coloreUscita?:null,$noteChiusura?:null,$userId,$pazId,$eventId]);
+                    if ($upd->rowCount()!==1) throw new RuntimeException('Chiusura concorrente rilevata.');
+                    PmaFase0::addendum($pdo,$pazId,'CHIUSURA',null,['esito'=>$esito,'ospedale'=>$ospedale?:null,'vettore'=>$vettore?:null],$requestId);
+                    $pdo->commit(); User::audit('pma_close','pma_paziente',$pazId,'esito='.$esito);
+                    $message='Scheda paziente chiusa con esito.';
                 }
-
-                $sqlPresc = "INSERT INTO pma_prescrizioni (paziente_id, farmaco, dose_prescritta, via_somministrazione, medico_id, medico_nome, stato";
-                $sqlVals = "VALUES (?, ?, ?, ?, ?, ?, 'da_somministrare'";
-                $params = [$pazId, $farmaco, $dose, $via, $medicoIdInput, $medicoNomeTrovato];
-
-                if (!empty($dataOraPrescrizione)) {
-                    $sqlPresc .= ", data_ora_prescrizione";
-                    $sqlVals .= ", ?";
-                    $params[] = $dataOraPrescrizione;
-                }
-                $sqlPresc .= ") ";
-                $sqlVals .= ")";
-
-                $pdo->prepare($sqlPresc . $sqlVals)->execute($params);
-                $message = "Prescrizione medica registrata.";
             } else {
-                $error = "Compila tutti i campi della prescrizione e seleziona il medico prescrittore.";
+                throw new RuntimeException('Azione PMA non riconosciuta.');
             }
-        } 
-        elseif ($postAction === 'somministra_terapia') {
-            $prescId = (int)$_POST['prescrizione_id'];
-            $somministratoreId = (int)($_POST['somministratore_id'] ?? 0);
-            $dataOraSomministrazione = trim($_POST['data_ora_somministrazione'] ?? '');
-
-            if ($somministratoreId > 0) {
-                $somministratoreNome = "Sanitario";
-                foreach ($volList as $v) {
-                    if ((int)$v['id'] === $somministratoreId) {
-                        $somministratoreNome = $v['cognome'] . ' ' . $v['nome'];
-                        break;
-                    }
-                }
-
-                $sqlSomm = "UPDATE pma_prescrizioni SET stato = 'somministrato', somministrata_da_id = ?, somministrata_da_nome = ?, registrato_da_id = ?, registrato_da_nome = ?";
-                $params = [$somministratoreId, $somministratoreNome, $userId, $userName];
-
-                if (!empty($dataOraSomministrazione)) {
-                    $sqlSomm .= ", data_ora_somministrazione = ?";
-                    $params[] = $dataOraSomministrazione;
-                } else {
-                    $sqlSomm .= ", data_ora_somministrazione = NOW()";
-                }
-                $sqlSomm .= " WHERE id = ?";
-                $params[] = $prescId;
-
-                $pdo->prepare($sqlSomm)->execute($params);
-                $message = "Somministrazione registrata con successo.";
-            } else {
-                $error = "Seleziona quale sanitario ha somministrato la terapia.";
-            }
-        } 
-        elseif ($postAction === 'chiudi_scheda_paziente') {
-            if ($canModify) {
-                $pazId = (int)$_POST['paziente_id'];
-                $esitoUscita = trim($_POST['esito_uscita'] ?? '');
-                $ospedale = trim($_POST['ospedale_destinazione'] ?? '');
-                $vettore = trim($_POST['vettore_evacuazione'] ?? '');
-                $codiceAssegnazione = trim($_POST['codice_assegnazione'] ?? '');
-                $codiceSchedaAreu = trim($_POST['codice_scheda_areu'] ?? '');
-                $codiceColoreMissione = trim($_POST['codice_colore_missione'] ?? '');
-                $coloreUscita = trim($_POST['codice_colore_uscita'] ?? '');
-                $noteChiusura = trim($_POST['note_chiusura'] ?? '');
-
-                if ($esitoUscita === 'DECEDUTO') {
-                    $oraDecesso = trim($_POST['ora_decesso'] ?? '');
-                    $autorita = trim($_POST['autorita_avvisate'] ?? '');
-                    $noteDecesso = trim($_POST['note_decesso'] ?? '');
-                    $medicoAccId = (int)($_POST['decesso_medico_id'] ?? 0);
-                    $medicoEsterno = trim($_POST['decesso_medico_esterno'] ?? '');
-                    $codiceMissDecesso = trim($_POST['decesso_codice_missione'] ?? '');
-
-                    $medicoStr = '';
-                    if ($medicoAccId > 0) {
-                        foreach ($mediciList as $m) {
-                            if ((int)$m['id'] === $medicoAccId) {
-                                $medicoStr = 'Dott. ' . $m['cognome'] . ' ' . $m['nome'] . ' (Medico Evento)';
-                                break;
-                            }
-                        }
-                    }
-                    if (empty($medicoStr) && !empty($medicoEsterno)) {
-                        $medicoStr = 'Dott. ' . $medicoEsterno . ' (Esterno / AREU)';
-                    }
-                    if (empty($medicoStr)) {
-                        $medicoStr = 'Non specificato';
-                    }
-
-                    if (!empty($codiceMissDecesso)) {
-                        $codiceAssegnazione = $codiceMissDecesso;
-                    }
-                    
-                    $noteChiusura = trim("DECEDUTO IN LOCO (CODICE NERO). Ora accertamento: " . ($oraDecesso ?: 'N.D.') . 
-                                         " | Medico Accertatore: " . $medicoStr . 
-                                         (!empty($codiceMissDecesso) ? " | Codice Missione: " . $codiceMissDecesso : "") .
-                                         " | Autorità: " . ($autorita ?: 'N.D.') . 
-                                         ($noteDecesso ? " | Note: " . $noteDecesso : "") . 
-                                         ($noteChiusura ? " | " . $noteChiusura : ""));
-                }
-
-                if ($esitoUscita !== '') {
-                    $stmtClose = $pdo->prepare("
-                        UPDATE pma_pazienti 
-                        SET stato_paziente = 'CHIUSO', 
-                            codice_triage_attuale = IF(? = 'DECEDUTO', 'P0', codice_triage_attuale),
-                            esito_uscita = ?, 
-                            ospedale_destinazione = ?, 
-                            vettore_evacuazione = ?, 
-                            codice_assegnazione = ?, 
-                            codice_scheda_areu = ?, 
-                            codice_colore_missione = ?, 
-                            codice_colore_uscita = ?, 
-                            note_chiusura = ?, 
-                            ora_evacuazione = NOW() 
-                        WHERE id = ? AND event_id = ?
-                    ");
-                    $stmtClose->execute([
-                        $esitoUscita,
-                        $esitoUscita,
-                        $ospedale ?: null,
-                        $vettore ?: null,
-                        $codiceAssegnazione ?: null,
-                        $codiceSchedaAreu ?: null,
-                        $codiceColoreMissione ?: null,
-                        $coloreUscita ?: null,
-                        $noteChiusura ?: null,
-                        $pazId,
-                        $eventId
-                    ]);
-                    $message = "Scheda paziente chiusa con esito.";
-                } else {
-                    $error = "Seleziona l'esito di chiusura della scheda.";
-                }
-            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $error = $e->getMessage();
+            User::audit('pma_write_denied','pma',$eventId,'action='.$postAction.' errore='.$error);
         }
+        post_done: ;
     }
 }
 
 $pazienti = [];
-$counts = ['P1' => 0, 'P2' => 0, 'P3' => 0, 'P0' => 0, 'TOT' => 0, 'ATTIVI' => 0, 'CHIUSI' => 0];
+$counts = ['P1'=>0,'P2'=>0,'P3'=>0,'P0'=>0,'P0_ATTIVI'=>0,'DECEDUTI'=>0,'TOT'=>0,'ATTIVI'=>0,'CHIUSI'=>0];
 $selectedId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
-$selectedPaziente = null;
-$diarioClinico = [];
-$prescrizioni = [];
-
+$selectedPaziente = null; $diarioClinico = []; $prescrizioni = []; $addenda = []; $somministrazioni = [];
 try {
-    $stmtP = $pdo->prepare("SELECT * FROM pma_pazienti WHERE event_id = ? ORDER BY FIELD(codice_triage_attuale, 'P1', 'P2', 'P3', 'P0'), id DESC");
-    $stmtP->execute([$eventId]);
-    $pazienti = $stmtP->fetchAll(PDO::FETCH_ASSOC);
-
-    $counts['TOT'] = count($pazienti);
-    foreach ($pazienti as $p) {
+    $stmtP = $pdo->prepare("SELECT * FROM pma_pazienti WHERE event_id = ? ORDER BY FIELD(codice_triage_attuale,'P1','P2','P3','P0'), id DESC");
+    $stmtP->execute([$eventId]); $allPazienti = $stmtP->fetchAll(PDO::FETCH_ASSOC);
+    $counts['TOT'] = count($allPazienti);
+    foreach ($allPazienti as $p) {
         $isChiuso = (($p['stato_paziente'] ?? '') === 'CHIUSO');
-        if ($isChiuso) {
-            $counts['CHIUSI']++;
-        } else {
-            $counts['ATTIVI']++;
-        }
-        // P1/P2/P3 indicano i pazienti ancora in carico. P0 resta il totale dei deceduti,
-        // anche quando la scheda e' stata chiusa, cosi' il dato non sparisce dal riepilogo.
-        if (($p['codice_triage_attuale'] ?? '') === 'P0') {
-            $counts['P0']++;
-        } elseif (!$isChiuso && isset($counts[$p['codice_triage_attuale']])) {
-            $counts[$p['codice_triage_attuale']]++;
-        }
+        if ($isChiuso) $counts['CHIUSI']++; else $counts['ATTIVI']++;
+        if (($p['esito_uscita'] ?? '') === 'DECEDUTO') $counts['DECEDUTI']++;
+        if (($p['codice_triage_attuale'] ?? '') === 'P0' && !$isChiuso) { $counts['P0']++; $counts['P0_ATTIVI']++; }
+        elseif (!$isChiuso && isset($counts[$p['codice_triage_attuale']])) $counts[$p['codice_triage_attuale']]++;
     }
-
-    if ($selectedId > 0) {
-        $stSel = $pdo->prepare("SELECT * FROM pma_pazienti WHERE id = ? AND event_id = ?");
-        $stSel->execute([$selectedId, $eventId]);
-        $selectedPaziente = $stSel->fetch(PDO::FETCH_ASSOC);
-
-        if ($selectedPaziente) {
-            $stD = $pdo->prepare("SELECT * FROM pma_diario_clinico WHERE paziente_id = ? ORDER BY created_at DESC");
-            $stD->execute([$selectedId]);
-            $diarioClinico = $stD->fetchAll(PDO::FETCH_ASSOC);
-
-            $stPr = $pdo->prepare("SELECT * FROM pma_prescrizioni WHERE paziente_id = ? ORDER BY id DESC");
-            $stPr->execute([$selectedId]);
-            $prescrizioni = $stPr->fetchAll(PDO::FETCH_ASSOC);
+    if ($canClinicalRead) {
+        $pazienti = $allPazienti;
+        PmaFase0::auditRead('pma_read_list',$eventId,'pazienti='.$counts['TOT']);
+        if ($selectedId > 0) {
+            $selectedPaziente = PmaFase0::patient($pdo,$selectedId,$eventId,false);
+            if ($selectedPaziente) {
+                PmaFase0::auditRead('pma_read_detail',$selectedId,'codice='.$selectedPaziente['codice_pma']);
+                $stD=$pdo->prepare("SELECT * FROM pma_diario_clinico WHERE paziente_id=? ORDER BY created_at DESC,id DESC"); $stD->execute([$selectedId]); $diarioClinico=$stD->fetchAll(PDO::FETCH_ASSOC);
+                $stPr=$pdo->prepare("SELECT * FROM pma_prescrizioni WHERE paziente_id=? ORDER BY id DESC"); $stPr->execute([$selectedId]); $prescrizioni=$stPr->fetchAll(PDO::FETCH_ASSOC);
+                $stA=$pdo->prepare("SELECT * FROM pma_addenda WHERE paziente_id=? ORDER BY recorded_at DESC,id DESC"); $stA->execute([$selectedId]); $addenda=$stA->fetchAll(PDO::FETCH_ASSOC);
+                $stS=$pdo->prepare("SELECT * FROM pma_somministrazioni WHERE paziente_id=? ORDER BY recorded_at DESC,id DESC"); $stS->execute([$selectedId]); $somministrazioni=$stS->fetchAll(PDO::FETCH_ASSOC);
+            }
         }
+    } elseif ($selectedId > 0) {
+        http_response_code(403); exit('Dettaglio clinico PMA riservato a operatori e responsabili.');
     }
-} catch (Exception $ex) {
-    // Ignorato
-}
+} catch (Throwable $ex) { error_log('PMA lettura: '.$ex->getMessage()); }
 $isClosed = ($selectedPaziente && $selectedPaziente['stato_paziente'] === 'CHIUSO');
 
 function formatStatoPaziente($stato) {
@@ -583,7 +421,7 @@ function formatStatoPaziente($stato) {
 <html lang="it">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, ">
     <title>Posto Medico Avanzato • <?= htmlspecialchars($eventName) ?></title>
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
@@ -1016,7 +854,7 @@ function formatStatoPaziente($stato) {
             </div>
             <div class="header-actions">
                 <a href="pma_monitor.php" target="_blank" class="btn" style="background:#0284c7;">Monitor</a>
-                <a href="pma_report_pdf.php?type=registro" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima Registro PDF</a> <a href="pma_report_pdf.php?type=registro&download=1" download data-no-loading class="btn btn-secondary">Scarica Registro PDF</a>
+                <?php if ($canExport): ?><a href="pma_report_pdf.php?type=registro" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima Registro PDF</a> <a href="pma_report_pdf.php?type=registro&download=1" download data-no-loading class="btn btn-secondary">Scarica Registro PDF</a><?php endif; ?>
                 <?php if ($canCreate && !$isVolunteer): ?>
                     <button type="button" class="btn" onclick="openModal('gateModal')">+ Gate Inizio Triage</button>
                 <?php endif; ?>
@@ -1026,7 +864,7 @@ function formatStatoPaziente($stato) {
                 <div class="triage-card-count bg-p1">P1 Rossi in carico: <?= $counts['P1'] ?? 0 ?></div>
                 <div class="triage-card-count bg-p2">P2 Gialli in carico: <?= $counts['P2'] ?? 0 ?></div>
                 <div class="triage-card-count bg-p3">P3 Verdi in carico: <?= $counts['P3'] ?? 0 ?></div>
-                <div class="triage-card-count bg-p0">P0 Deceduti totali: <?= $counts['P0'] ?? 0 ?></div>
+                <div class="triage-card-count bg-p0">P0 in carico: <?= $counts['P0_ATTIVI'] ?? 0 ?> • Deceduti accertati: <?= $counts['DECEDUTI'] ?? 0 ?></div>
                 <div class="triage-card-count" style="background:#64748b;">Schede chiuse: <?= $counts['CHIUSI'] ?? 0 ?></div>
             </div>
         </div>
@@ -1034,7 +872,9 @@ function formatStatoPaziente($stato) {
         <?php if ($message): ?><div class="msg"><?= htmlspecialchars($message) ?></div><?php endif; ?>
         <?php if ($error): ?><div class="err"><?= htmlspecialchars($error) ?></div><?php endif; ?>
 
-        <?php if (!$selectedPaziente): ?>
+        <?php if (!$canClinicalRead): ?>
+            <div class="card-panel"><h2>Vista aggregata PMA</h2><p>Il tuo profilo può vedere conteggi e monitor con soli codici paziente. Nominativi e scheda clinica sono riservati a operatori e responsabili.</p><p><a class="btn" href="pma_monitor.php">Apri monitor aggregato</a></p></div>
+        <?php elseif (!$selectedPaziente): ?>
             <!-- LISTA PAZIENTI -->
             <div class="card-panel">
                 <h2 style="font-size: 1.05rem; margin-bottom: 12px; font-weight: 700;">Pazienti dell'evento (in carico: <?= $counts['ATTIVI'] ?? 0 ?>, chiusi: <?= $counts['CHIUSI'] ?? 0 ?>)</h2>
@@ -1084,13 +924,14 @@ function formatStatoPaziente($stato) {
                         <h2 style="font-size: 1.15rem; color: var(--text-main); margin: 0; font-weight: 700; word-break: break-all;"><?= htmlspecialchars($selectedPaziente['codice_pma']) ?> - <?= htmlspecialchars(($selectedPaziente['cognome'] ?? '') . ' ' . ($selectedPaziente['nome'] ?? '')) ?></h2>
                         <p style="font-size: 0.82rem; color: var(--text-muted); margin-top: 4px;">Ingresso: <?= date('d/m/Y H:i', strtotime($selectedPaziente['ora_ingresso'])) ?> • Stato: <strong style="color:#2563eb;"><?= formatStatoPaziente($selectedPaziente['stato_paziente']) ?></strong> • Triage: <span class="badge-triage bg-<?= strtolower(htmlspecialchars($selectedPaziente['codice_triage_attuale'])) ?>"><?= htmlspecialchars($selectedPaziente['codice_triage_attuale']) ?></span></p>
                     </div>
-                    <a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>" target="_blank" rel="noopener" data-no-loading class="btn btn-small btn-success">Anteprima Scheda PDF</a> <a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>&download=1" download data-no-loading class="btn btn-small btn-success">Scarica Scheda PDF</a>
+                    <?php if ($canExport): ?><a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>" target="_blank" rel="noopener" data-no-loading class="btn btn-small btn-success">Anteprima Scheda PDF</a> <a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>&download=1" download data-no-loading class="btn btn-small btn-success">Scarica Scheda PDF</a><?php endif; ?>
                 </div>
 
                 <!-- MODULO UNIFICATO STATO OPERATIVO E TRIAGE -->
                 <?php if (!$isClosed && !$isVolunteer && $canModify): ?>
                     <form method="POST" style="background:#eff6ff; padding:15px; border-radius:12px; border:1px solid #bfdbfe; margin-bottom:15px;">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
                         <input type="hidden" name="action" value="aggiorna_stato_e_triage">
                         <input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
                         <div style="font-weight:700; font-size:0.8rem; text-transform:uppercase; color:#1d4ed8; margin-bottom:10px; letter-spacing:0.5px;">Gestione Congiunta Triage e Stato</div>
@@ -1132,6 +973,54 @@ function formatStatoPaziente($stato) {
                     </form>
                 <?php endif; ?>
 
+
+                <div class="clinical-section-box" style="margin-bottom:15px;">
+                    <div style="font-weight:700;font-size:.8rem;text-transform:uppercase;margin-bottom:10px;">Identità, addendum e storia</div>
+                    <p style="font-size:.85rem;">Stato identità: <strong><?= htmlspecialchars($selectedPaziente['identita_stato'] ?? 'IGNOTA') ?></strong>
+                    <?php if (!empty($selectedPaziente['codice_fiscale'])): ?> • CF: <?= htmlspecialchars($selectedPaziente['codice_fiscale']) ?><?php endif; ?>
+                    <?php if (!empty($selectedPaziente['data_nascita'])): ?> • Nascita: <?= htmlspecialchars($selectedPaziente['data_nascita']) ?><?php endif; ?></p>
+                    <details style="margin-top:10px;"><summary>Correggi identità</summary>
+                    <form method="POST" style="margin-top:10px;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
+                        <input type="hidden" name="action" value="correggi_identita"><input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
+                        <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+                            <div class="form-group"><label>Cognome *</label><input name="cognome" class="form-control" required value="<?= htmlspecialchars($selectedPaziente['cognome'] ?? '') ?>"></div>
+                            <div class="form-group"><label>Nome *</label><input name="nome" class="form-control" required value="<?= htmlspecialchars($selectedPaziente['nome'] ?? '') ?>"></div>
+                            <div class="form-group"><label>Codice fiscale</label><input name="codice_fiscale" maxlength="16" class="form-control" value="<?= htmlspecialchars($selectedPaziente['codice_fiscale'] ?? '') ?>"></div>
+                            <div class="form-group"><label>Data nascita</label><input type="date" name="data_nascita" class="form-control" value="<?= htmlspecialchars($selectedPaziente['data_nascita'] ?? '') ?>"></div>
+                            <div class="form-group"><label>Sesso</label><select name="sesso" class="form-control"><?php foreach(['M','F','N.D.'] as $sx): ?><option value="<?= $sx ?>" <?= ($selectedPaziente['sesso']??'')===$sx?'selected':'' ?>><?= $sx ?></option><?php endforeach; ?></select></div>
+                            <div class="form-group"><label>Età presunta</label><input type="number" min="0" max="130" name="eta_presunta" class="form-control" value="<?= htmlspecialchars($selectedPaziente['eta_presunta'] ?? '') ?>"></div>
+                            <div class="form-group"><label>Stato identità</label><select name="identita_stato" class="form-control"><?php foreach(['IGNOTA','PRESUNTA','NOTA'] as $si): ?><option value="<?= $si ?>" <?= ($selectedPaziente['identita_stato']??'')===$si?'selected':'' ?>><?= $si ?></option><?php endforeach; ?></select></div>
+                            <div class="form-group"><label>Segni particolari</label><input name="segni_particolari" class="form-control" value="<?= htmlspecialchars($selectedPaziente['segni_particolari'] ?? '') ?>"></div>
+                        </div>
+                        <div class="form-group"><label>Motivo correzione *</label><input name="motivo_correzione" class="form-control" required></div>
+                        <button class="btn btn-small" type="submit">Salva identità tracciata</button>
+                    </form></details>
+                    <details style="margin-top:10px;"><summary>Aggiungi addendum</summary>
+                    <form method="POST" style="margin-top:10px;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
+                        <input type="hidden" name="action" value="aggiungi_addendum"><input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
+                        <div class="form-group"><label>Motivo *</label><input name="motivo_correzione" class="form-control" required></div>
+                        <div class="form-group"><label>Testo addendum *</label><textarea name="testo_addendum" class="form-control" rows="3" required></textarea></div>
+                        <button class="btn btn-small" type="submit">Registra addendum</button>
+                    </form></details>
+                    <?php if ($isClosed && $canClose): ?>
+                    <details style="margin-top:10px;"><summary>Riapri scheda (responsabile)</summary>
+                    <form method="POST" style="margin-top:10px;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
+                        <input type="hidden" name="action" value="riapri_scheda_paziente"><input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
+                        <div class="form-group"><label>Motivo riapertura *</label><input name="motivo_correzione" class="form-control" required></div>
+                        <button class="btn btn-small" type="submit">Riapri conservando storia</button>
+                    </form></details>
+                    <?php endif; ?>
+                    <?php if (!empty($addenda)): ?><div style="margin-top:12px;"><strong>Storia correzioni/addendum</strong><ul style="font-size:.82rem;">
+                        <?php foreach($addenda as $ad): ?><li><?= htmlspecialchars($ad['recorded_at']) ?> • <?= htmlspecialchars($ad['tipo']) ?> • <?= htmlspecialchars($ad['autore_nome'] ?? '') ?><?php if(!empty($ad['motivo'])): ?> • <?= htmlspecialchars($ad['motivo']) ?><?php endif; ?></li><?php endforeach; ?>
+                    </ul></div><?php endif; ?>
+                </div>
+
                 <div class="pma-tabs-nav">
                     <button class="pma-tab-btn active" onclick="switchTab('tabClinica')">Clinica & Diario</button>
                     <button class="pma-tab-btn" onclick="switchTab('tabTerapie')">Terapie</button>
@@ -1144,6 +1033,7 @@ function formatStatoPaziente($stato) {
                         <div style="font-weight:700; font-size:0.8rem; text-transform:uppercase; margin-bottom:10px; color:var(--text-main); letter-spacing:0.5px;">Clinica & Anamnesi</div>
                         <form method="POST">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
                             <input type="hidden" name="action" value="aggiorna_anagrafica_clinica">
                             <input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
 
@@ -1178,6 +1068,7 @@ function formatStatoPaziente($stato) {
                     <?php if (!$isClosed && !$isVolunteer): ?>
                         <form method="POST" style="background: #fafafa; padding: 12px; border-radius: 12px; border: 1px solid var(--border-color); margin-bottom: 15px;">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
                             <input type="hidden" name="action" value="registra_diario">
                             <input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
                             <div style="font-weight:700; font-size:0.75rem; text-transform:uppercase; margin-bottom:10px; color:var(--text-muted); letter-spacing:0.5px;">Nuova Rivalutazione & Parametri</div>
@@ -1266,6 +1157,7 @@ function formatStatoPaziente($stato) {
                         <?php if (!$isClosed && !$isVolunteer): ?>
                             <form method="POST" style="background:#f0fdf4; padding:12px; border-radius:12px; border:1px solid #bbf7d0; margin-bottom:12px;">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
                                 <input type="hidden" name="action" value="prescrivi_farmaco">
                                 <input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
                                 <div style="font-weight:700; font-size:0.75rem; text-transform:uppercase; color:#166534; margin-bottom:8px; letter-spacing:0.5px;">Nuova Prescrizione</div>
@@ -1303,6 +1195,7 @@ function formatStatoPaziente($stato) {
                                                     <?php if (($pr['stato'] ?? '') === 'da_somministrare' && !$isClosed && !$isVolunteer): ?>
                                                         <form method="POST" style="background:#fffbeb; padding:8px; border-radius:8px; border:1px solid #fde68a;">
                                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
                                                             <input type="hidden" name="action" value="somministra_terapia">
                                                             <input type="hidden" name="prescrizione_id" value="<?= (int)$pr['id'] ?>">
                                                             <select name="somministratore_id" class="form-control" style="font-size:0.8rem; margin-bottom:6px;" required>
@@ -1314,11 +1207,32 @@ function formatStatoPaziente($stato) {
                                                             <input type="datetime-local" name="data_ora_somministrazione" class="form-control" style="font-size:0.8rem; margin-bottom:6px;" value="<?= date('Y-m-d\TH:i') ?>">
                                                             <button type="submit" class="btn btn-small btn-success" style="width:100%;">Conferma</button>
                                                         </form>
+                                                    <?php elseif (($pr['stato'] ?? '') === 'annullata'): ?>
+                                                        <div style="text-align:right;"><span style="color:#991b1b;font-weight:bold;font-size:.75rem;">Annullata</span><br><span style="font-size:.7rem;color:var(--text-muted);"><?= htmlspecialchars($pr['annullamento_motivo'] ?? '') ?></span></div>
                                                     <?php else: ?>
                                                         <div style="text-align:right;">
                                                             <span style="color:#166534; font-weight:bold; font-size:0.75rem;">Somministrato</span>
-                                                            <br><span style="font-size:0.7rem; color:var(--text-muted);"><?= htmlspecialchars($pr['somministrata_da_nome'] ?? '') ?></span>
+                                                            <br><span style="font-size:0.7rem; color:var(--text-muted);"><?= htmlspecialchars($pr['somministrata_da_nome'] ?? '') ?> • <?= htmlspecialchars($pr['data_ora_somministrazione'] ?? '') ?></span>
+                                                            <?php if ($canClose): ?><details style="margin-top:8px;text-align:left;"><summary>Correggi somministrazione</summary>
+                                                            <form method="POST" style="margin-top:8px;background:#fffbeb;padding:8px;border-radius:8px;border:1px solid #fde68a;">
+                                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                                <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
+                                                                <input type="hidden" name="action" value="correggi_somministrazione"><input type="hidden" name="prescrizione_id" value="<?= (int)$pr['id'] ?>">
+                                                                <select name="somministratore_id" class="form-control" required><option value="">-- Sanitario corretto --</option><?php foreach($infermieriList as $inf): ?><option value="<?= (int)$inf['id'] ?>"><?= htmlspecialchars(trim($inf['cognome'].' '.$inf['nome'])) ?></option><?php endforeach; ?></select>
+                                                                <input type="datetime-local" name="data_ora_somministrazione" class="form-control" required>
+                                                                <input name="motivo_correzione" class="form-control" placeholder="Motivo correzione *" required>
+                                                                <button class="btn btn-small" type="submit">Registra correzione</button>
+                                                            </form></details><?php endif; ?>
                                                         </div>
+                                                    <?php endif; ?>
+                                                    <?php if (($pr['stato'] ?? '') === 'da_somministrare' && $canClose && !$isClosed): ?>
+                                                        <details style="margin-top:8px;"><summary>Annulla prescrizione</summary><form method="POST">
+                                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                            <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
+                                                            <input type="hidden" name="action" value="annulla_prescrizione"><input type="hidden" name="prescrizione_id" value="<?= (int)$pr['id'] ?>">
+                                                            <input name="motivo_correzione" class="form-control" placeholder="Motivo *" required>
+                                                            <button class="btn btn-small" type="submit">Annulla tracciata</button>
+                                                        </form></details>
                                                     <?php endif; ?>
                                                 </div>
                                             </div>
@@ -1330,6 +1244,10 @@ function formatStatoPaziente($stato) {
                     </div>
                 </div>
 
+
+                        <?php if (!empty($somministrazioni)): ?><div style="margin-top:12px;"><strong>Storico somministrazioni append-only</strong><ul style="font-size:.82rem;">
+                        <?php foreach($somministrazioni as $sm): ?><li><?= htmlspecialchars($sm['recorded_at']) ?> • <?= htmlspecialchars($sm['tipo']) ?>/<?= htmlspecialchars($sm['stato']) ?> • <?= htmlspecialchars($sm['somministrata_da_nome'] ?? '') ?> • ora clinica <?= htmlspecialchars($sm['data_ora_somministrazione'] ?? '') ?><?php if(!empty($sm['motivo_correzione'])): ?> • <?= htmlspecialchars($sm['motivo_correzione']) ?><?php endif; ?></li><?php endforeach; ?>
+                        </ul></div><?php endif; ?>
                 <!-- TAB 3: CHIUSURA ED ESITO -->
                 <div id="tabUscita" class="pma-tab-pane">
                     <?php if ($isClosed): ?>
@@ -1347,9 +1265,10 @@ function formatStatoPaziente($stato) {
                             <?php endif; ?>
                             <p style="font-size:0.75rem; color:var(--text-muted); margin-top:8px;">Chiusura: <?= date('d/m/Y H:i', strtotime($selectedPaziente['ora_evacuazione'])) ?></p>
                         </div>
-                    <?php elseif ($canModify && !$isVolunteer): ?>
+                    <?php elseif ($canClose): ?>
                         <form method="POST" style="background:#fef2f2; padding:15px; border-radius:12px; border:1px solid #fecaca;">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
                             <input type="hidden" name="action" value="chiudi_scheda_paziente">
                             <input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
                             <div style="font-weight:700; font-size:0.85rem; text-transform:uppercase; color:#991b1b; margin-bottom:10px; letter-spacing:0.5px;">Chiusura Scheda & Uscita</div>
@@ -1456,6 +1375,7 @@ function formatStatoPaziente($stato) {
             <h2 style="color:var(--cri-red); font-size:1.15rem; margin-bottom:15px; font-weight:700;">Gate PMA • Triage d'Ingresso</h2>
             <form method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>">
                 <input type="hidden" name="action" value="accettazione_gate">
 
                 <div class="form-group" style="margin-bottom:12px;">
@@ -1548,6 +1468,7 @@ function formatStatoPaziente($stato) {
                     <label for="cCheck" style="margin:0; text-transform:none; color:var(--cri-red); font-weight:700;">Paziente Contaminato</label>
                 </div>
 
+                <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:15px;"><input type="checkbox" name="conferma_duplicato" value="1"> Confermo che è un paziente diverso se il sistema segnala un possibile duplicato</label>
                 <div style="display:flex; gap:10px;">
                     <button type="submit" class="btn">Registra Paziente</button>
                     <button type="button" class="btn btn-secondary" onclick="closeModal('gateModal')">Annulla</button>

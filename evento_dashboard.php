@@ -1,6 +1,4 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
@@ -24,7 +22,7 @@ if (!$event) {
 }
 
 $activeTenantId = Tenant::getCurrentId();
-if (!User::isGeneralAdmin() && $activeTenantId !== null && isset($event['comitato_id']) && (int)$event['comitato_id'] !== (int)$activeTenantId) {
+if ($activeTenantId === null || !isset($event['comitato_id']) || (int)$event['comitato_id'] !== (int)$activeTenantId) { unset($_SESSION['active_event_id'],$_SESSION['active_event_name'],$_SESSION['is_pma_active'],$_SESSION['is_censimento_active']);
     header('Location: gestione_eventi.php');
     exit;
 }

@@ -1,6 +1,4 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
@@ -30,9 +28,10 @@ if ($target === '' || $target === 'all' || $target === 'admin_generale') {
     Tenant::setCurrent($targetId);
     User::audit('tenant_switch', 'comitato', $targetId, Tenant::getCurrentName());
 }
+unset($_SESSION['active_event_id'], $_SESSION['active_event_name'], $_SESSION['is_pma_active'], $_SESSION['is_censimento_active']);
 $returnPath = parse_url($_SERVER['HTTP_REFERER'] ?? '', PHP_URL_PATH);
 $returnFile = basename((string)$returnPath);
-if (!preg_match('/^[a-z0-9_]+\.php$/i', $returnFile) || in_array($returnFile, ['login.php','logout.php','switch_comitato.php'], true)) {
+if (!preg_match('/^[a-z0-9_]+\.php$/i', $returnFile) || in_array($returnFile, ['login.php','logout.php','switch_comitato.php','evento_dashboard.php','pma.php','pma_monitor.php','pma_report_pdf.php','brogliaccio.php','censimento.php','gestione_forze.php','strutture.php','tracciamento.php'], true)) {
     $returnFile = 'dashboard.php';
 }
 header('Location: ' . $returnFile);

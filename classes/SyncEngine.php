@@ -1,6 +1,6 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-only
-// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant Pieve Emanuele).
+// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant configurato).
 // Identita' stabile per UUID, hash canonico, rilevamento conflitti, tombstone.
 // Utenti/password/2FA NON vengono sincronizzati: i riferimenti utente viaggiano
 // come username e vengono rimappati localmente.
@@ -49,13 +49,25 @@ class SyncEngine
             'nucleo_componenti' => ['refs' => ['nucleo_id' => 'nuclei_familiari'],
                 'scope' => 'JOIN nuclei_familiari n ON n.id = t.nucleo_id AND n.comitato_id = ?'],
             'pma_pazienti' => ['refs' => ['event_id' => 'events'],
-                'user_refs' => ['operatore_id', 'medico_responsabile_id'],
+                'vol_refs' => ['medico_responsabile_id','medico_responsabile_volunteer_id','operatore_gate_id'],
+                'user_refs' => ['chiuso_da_user_id','riaperta_da_user_id'],
+                'exclude' => ['client_request_id','version'],
                 'scope' => 'JOIN events e ON e.id = t.event_id AND e.comitato_id = ?',
-                'natural' => [['codice_pma'], ['event_id', 'nome', 'cognome', 'data_ora_triage']]],
+                'natural' => [['event_id','codice_pma'], ['event_id','codice_fiscale']]],
             'pma_diario_clinico' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['operatore_id'],
+                'exclude' => ['client_request_id','recorded_at'], 'include_created_at' => true,
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
             'pma_prescrizioni' => ['refs' => ['paziente_id' => 'pma_pazienti'],
-                'user_refs' => ['medico_id', 'somministrata_da_id', 'somministratore_id', 'registrato_da_id'],
+                'vol_refs' => ['medico_id','medico_volunteer_id','somministrata_da_id','somministrata_da_volunteer_id','somministratore_id'],
+                'user_refs' => ['registrato_da_id','annullata_da_user_id'],
+                'exclude' => ['client_request_id'],
+                'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
+            'pma_addenda' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['autore_user_id'],
+                'exclude' => ['client_request_id'], 'include_created_at' => true, 'append_only' => true,
+                'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
+            'pma_somministrazioni' => ['refs' => ['prescrizione_id' => 'pma_prescrizioni','paziente_id' => 'pma_pazienti'],
+                'vol_refs' => ['somministrata_da_volunteer_id'], 'user_refs' => ['registrato_da_user_id'],
+                'exclude' => ['client_request_id','legacy_prescrizione_id'], 'include_created_at' => true, 'append_only' => true,
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
             'pma_valutazioni' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['operatore_id'],
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
@@ -253,7 +265,7 @@ class SyncEngine
     {
         $cfg = $this->activeTables()[$table];
         $exclude = array_merge(
-            ['id', 'comitato_id', 'sync_uuid', 'created_at', 'updated_at'],
+            array_merge(['id', 'comitato_id', 'sync_uuid', 'updated_at'], empty($cfg['include_created_at']) ? ['created_at'] : []),
             $cfg['exclude'] ?? []
         );
         $refs = $cfg['refs'] ?? [];
@@ -332,7 +344,8 @@ class SyncEngine
             }
             $st = $this->pdo->query('SELECT table_name, uuid FROM sync_state WHERE deleted = 0');
             foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $s) {
-                if (!isset($present[$s['table_name'] . '|' . $s['uuid']])) {
+                $allCfg = method_exists($this,'activeTables') ? $this->activeTables() : self::tables();
+                if (isset($allCfg[$s['table_name']]) && empty($allCfg[$s['table_name']]['append_only']) && !isset($present[$s['table_name'] . '|' . $s['uuid']])) {
                     $tombstones[] = ['table' => $s['table_name'], 'uuid' => $s['uuid']];
                 }
             }
@@ -472,7 +485,6 @@ class SyncEngine
                     $values[$col] = $id;
                 }
             } elseif (in_array($col, $cfg['user_refs'] ?? [], true)) {
-                if ($forHash) continue;
                 if ($val === null) { $values[$col] = null; continue; }
                 $id = $this->userByName[strtolower((string)$val)] ?? null;
                 if ($id === null) {
@@ -496,7 +508,7 @@ class SyncEngine
     private function insertRow(string $table, array $values, string $uuid)
     {
         $cfg = $this->activeTables()[$table];
-        if ($this->app === 'geemt' && !empty($cfg['tenant']) && isset($this->columns[$table]['comitato_id'])) {
+        if ($this->app === 'geemt' && (!empty($cfg['tenant']) || $table === 'pma_pazienti') && isset($this->columns[$table]['comitato_id'])) {
             $values['comitato_id'] = $this->tenantId;
         }
         if ($this->hasSyncUuid($table)) $values['sync_uuid'] = $uuid;
@@ -786,6 +798,12 @@ class SyncEngine
                 }
                 continue;
             }
+            if (!empty($cfg['append_only'])) {
+                $stats['conflicts']++;
+                $details[] = "Conflitto append-only $table $uuid: storia clinica non sovrascrivibile";
+                if (!$dry) $this->recordConflict($table, $uuid, 'append_only_divergence', $localHash, $inHash, $entry);
+                continue;
+            }
             $baseLocal = $state['last_local_hash'] ?? null;
             $baseSource = $state['last_source_hash'] ?? null;
             $localChanged = $baseLocal === null ? true : ($localHash !== $baseLocal);
@@ -950,6 +968,10 @@ class SyncEngine
         $stats = ['ref_missing_nullable' => 0, 'user_fallback' => 0];
         $this->pdo->beginTransaction();
         try {
+            $allCfg = method_exists($this,'activeTables') ? $this->activeTables() : self::tables();
+            if ($choice === 'source' && !empty($allCfg[$table]['append_only']) && $this->idForUuid($table,$uuid) !== null) {
+                throw new RuntimeException('Storia clinica append-only: la versione locale non puo essere sovrascritta o cancellata; conserva locale e registra una correzione.');
+            }
             if ($choice === 'source') {
                 if (!empty($incoming['tombstone'])) {
                     $id = $this->idForUuid($table, $uuid);

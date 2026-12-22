@@ -599,6 +599,24 @@ CREATE TABLE IF NOT EXISTS pma_pazienti (
   sintomi TEXT NULL,
   diagnosi TEXT NULL,
   trattamenti TEXT NULL,
+  comitato_id INT NULL,
+  identita_stato VARCHAR(20) NOT NULL DEFAULT 'IGNOTA',
+  operatore_gate_id INT NULL,
+  operatore_gate_nome VARCHAR(150) NULL,
+  medico_responsabile_volunteer_id INT NULL,
+  chiuso_at DATETIME NULL,
+  chiuso_da_user_id INT NULL,
+  riaperta_at DATETIME NULL,
+  riaperta_da_user_id INT NULL,
+  riapertura_motivo TEXT NULL,
+  client_request_id CHAR(36) NULL,
+  version INT NOT NULL DEFAULT 1,
+  created_at DATETIME NULL,
+  updated_at DATETIME NULL,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_pma_client_request (client_request_id),
+  UNIQUE KEY uq_pma_codice_evento (event_id, codice_pma),
+  UNIQUE KEY idx_sync_uuid (sync_uuid),
   INDEX idx_pma_event (event_id, stato_paziente)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -621,7 +639,12 @@ CREATE TABLE IF NOT EXISTS pma_diario_clinico (
   operatore_id INT NOT NULL,
   operatore_nome VARCHAR(150) NOT NULL,
   operatore_ruolo VARCHAR(50) NOT NULL,
+  client_request_id CHAR(36) NULL,
+  recorded_at DATETIME NULL,
+  sync_uuid CHAR(36) NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_pma_diario_client_request (client_request_id),
+  UNIQUE KEY idx_sync_uuid (sync_uuid),
   INDEX idx_pma_diario_paziente (paziente_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -640,7 +663,63 @@ CREATE TABLE IF NOT EXISTS pma_prescrizioni (
   registrato_da_nome VARCHAR(150) NULL,
   data_ora_prescrizione DATETIME DEFAULT CURRENT_TIMESTAMP,
   data_ora_somministrazione DATETIME NULL,
+  medico_volunteer_id INT NULL,
+  somministrata_da_volunteer_id INT NULL,
+  client_request_id CHAR(36) NULL,
+  annullata_at DATETIME NULL,
+  annullata_da_user_id INT NULL,
+  annullamento_motivo TEXT NULL,
+  created_at DATETIME NULL,
+  updated_at DATETIME NULL,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_pma_presc_client_request (client_request_id),
+  UNIQUE KEY idx_sync_uuid (sync_uuid),
   INDEX idx_pma_prescrizioni_paziente (paziente_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pma_addenda (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sync_uuid CHAR(36) NULL,
+  paziente_id INT NOT NULL,
+  tipo VARCHAR(30) NOT NULL,
+  motivo TEXT NULL,
+  payload_json LONGTEXT NULL,
+  autore_user_id INT NULL,
+  autore_nome VARCHAR(150) NULL,
+  autore_ruolo VARCHAR(50) NULL,
+  client_request_id CHAR(36) NULL,
+  recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_pma_addenda_sync_uuid (sync_uuid),
+  UNIQUE KEY uq_pma_addenda_client_request (client_request_id),
+  INDEX idx_pma_addenda_paziente (paziente_id, recorded_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pma_somministrazioni (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sync_uuid CHAR(36) NULL,
+  prescrizione_id BIGINT UNSIGNED NULL,
+  paziente_id INT NOT NULL,
+  tipo VARCHAR(20) NOT NULL DEFAULT 'SOMMINISTRAZIONE',
+  stato VARCHAR(20) NOT NULL DEFAULT 'VALIDA',
+  somministrata_da_volunteer_id INT NULL,
+  somministrata_da_nome VARCHAR(150) NULL,
+  registrato_da_user_id INT NULL,
+  registrato_da_nome VARCHAR(150) NULL,
+  dose_snapshot VARCHAR(100) NULL,
+  via_snapshot VARCHAR(50) NULL,
+  data_ora_somministrazione DATETIME NULL,
+  correzione_di_uuid CHAR(36) NULL,
+  motivo_correzione TEXT NULL,
+  legacy_prescrizione_id BIGINT UNSIGNED NULL,
+  client_request_id CHAR(36) NULL,
+  recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_pma_somm_sync_uuid (sync_uuid),
+  UNIQUE KEY uq_pma_somm_legacy (legacy_prescrizione_id),
+  UNIQUE KEY uq_pma_somm_client_request (client_request_id),
+  INDEX idx_pma_somm_prescrizione (prescrizione_id, recorded_at),
+  INDEX idx_pma_somm_paziente (paziente_id, recorded_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS rendicontazione_movimenti (

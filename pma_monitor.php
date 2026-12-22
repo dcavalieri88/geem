@@ -1,20 +1,20 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/PmaFase0.php';
 User::requirePmaAccess();
 
-if (!isset($_SESSION['active_event_id'])) {
-    header('Location: dashboard.php');
-    exit;
-}
-
+if (!isset($_SESSION['user_id']) || !PmaFase0::canAggregate()) { http_response_code(403); exit('Accesso monitor PMA negato.'); }
+$eventId = isset($_SESSION['active_event_id']) ? (int)$_SESSION['active_event_id'] : 0;
+if ($eventId <= 0) { http_response_code(403); exit('Nessun evento PMA attivo.'); }
 $pdo = DB::pdo();
-$eventId = (int)$_SESSION['active_event_id'];
-$eventName = $_SESSION['active_event_name'] ?? 'Evento Attivo';
-
+try { PmaFase0::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database.'); }
+$eventRow = PmaFase0::event($pdo,$eventId,false);
+if (!$eventRow) { unset($_SESSION['active_event_id'],$_SESSION['active_event_name'],$_SESSION['is_pma_active']); http_response_code(403); exit('Evento PMA non disponibile nel contesto corrente.'); }
+$eventName = $eventRow['nome'] ?? 'Monitor PMA';
+$showNames = PmaFase0::canSeeNamesOnMonitor();
+PmaFase0::auditRead('pma_read_monitor',$eventId,'nominativi='.($showNames?'1':'0'));
 $pazienti = [];
 try {
     $stmt = $pdo->prepare("SELECT * FROM pma_pazienti WHERE event_id = ? AND stato_paziente != 'CHIUSO'");
@@ -58,8 +58,8 @@ foreach ($pazienti as $p) {
         $statiPazientiBoard[$stato][] = [
             'codice' => $p['codice_pma'],
             'triage' => $triage,
-            'cognome' => $p['cognome'] ?? '',
-            'nome' => $p['nome'] ?? ''
+            'cognome' => $showNames ? ($p['cognome'] ?? '') : 'Paziente',
+            'nome' => $showNames ? ($p['nome'] ?? '') : ''
         ];
     }
 }
@@ -439,7 +439,7 @@ foreach ($pazienti as $p) {
                             <div class="patient-card patient-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>">
                                 <div class="patient-main-info">
                                     <div class="patient-code"><?= htmlspecialchars($p['codice']) ?></div>
-                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Soggetto Ignoto' ?></div>
+                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Paziente' ?></div>
                                 </div>
                                 <span class="patient-triage-tag tag-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>"><?= htmlspecialchars($p['triage']) ?></span>
                             </div>
@@ -461,7 +461,7 @@ foreach ($pazienti as $p) {
                             <div class="patient-card patient-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>">
                                 <div class="patient-main-info">
                                     <div class="patient-code"><?= htmlspecialchars($p['codice']) ?></div>
-                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Soggetto Ignoto' ?></div>
+                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Paziente' ?></div>
                                 </div>
                                 <span class="patient-triage-tag tag-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>"><?= htmlspecialchars($p['triage']) ?></span>
                             </div>
@@ -483,7 +483,7 @@ foreach ($pazienti as $p) {
                             <div class="patient-card patient-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>">
                                 <div class="patient-main-info">
                                     <div class="patient-code"><?= htmlspecialchars($p['codice']) ?></div>
-                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Soggetto Ignoto' ?></div>
+                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Paziente' ?></div>
                                 </div>
                                 <span class="patient-triage-tag tag-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>"><?= htmlspecialchars($p['triage']) ?></span>
                             </div>
@@ -505,7 +505,7 @@ foreach ($pazienti as $p) {
                             <div class="patient-card patient-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>">
                                 <div class="patient-main-info">
                                     <div class="patient-code"><?= htmlspecialchars($p['codice']) ?></div>
-                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Soggetto Ignoto' ?></div>
+                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Paziente' ?></div>
                                 </div>
                                 <span class="patient-triage-tag tag-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>"><?= htmlspecialchars($p['triage']) ?></span>
                             </div>
@@ -527,7 +527,7 @@ foreach ($pazienti as $p) {
                             <div class="patient-card patient-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>">
                                 <div class="patient-main-info">
                                     <div class="patient-code"><?= htmlspecialchars($p['codice']) ?></div>
-                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Soggetto Ignoto' ?></div>
+                                    <div class="patient-name"><?= htmlspecialchars(trim($p['cognome'] . ' ' . $p['nome'])) ?: 'Paziente' ?></div>
                                 </div>
                                 <span class="patient-triage-tag tag-p<?= strtolower(str_replace('P', '', $p['triage'])) ?>"><?= htmlspecialchars($p['triage']) ?></span>
                             </div>

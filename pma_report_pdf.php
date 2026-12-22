@@ -1,12 +1,10 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/PmaFase0.php';
 User::requirePmaAccess();
 require_once __DIR__ . '/classes/Tenant.php';
-User::audit('pma_report_pdf_esportato', 'pma', $_GET['id'] ?? ($_GET['event_id'] ?? null));
 require_once __DIR__ . '/classes/GeemPdf.php';
 
 function h($val) {
@@ -17,33 +15,30 @@ if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
     exit('Accesso non autorizzato.');
 }
 
-if (!User::canCreate()) {
+if (!PmaFase0::canExport()) {
     http_response_code(403);
     exit('Accesso negato: registro PMA riservato a operatori, responsabili e amministratori.');
 }
 
 $pdo = DB::pdo();
-$activeTenantId = Tenant::getCurrentId() ?? 1;
+$activeTenantId = Tenant::getCurrentId();
 $activeTenantName = Tenant::getCurrentName();
 
 $eventId = (int)$_SESSION['active_event_id'];
 $type = $_GET['type'] ?? 'registro';
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
-$stmtEvent = $pdo->prepare("SELECT * FROM events WHERE id = ?");
-$stmtEvent->execute([$eventId]);
-$event = $stmtEvent->fetch(PDO::FETCH_ASSOC);
-
-if (!$event || ((!User::isGeneralAdmin() || Tenant::getCurrentId() !== null) && (int)($event['comitato_id'] ?? 1) !== (int)Tenant::getCurrentId())) {
-    exit('Evento non trovato.');
-}
+try { PmaFase0::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database PMA.'); }
+$event = PmaFase0::event($pdo,$eventId,false);
+if (!$event) { unset($_SESSION['active_event_id'],$_SESSION['active_event_name'],$_SESSION['is_pma_active']); http_response_code(403); exit('Evento PMA non disponibile nel contesto corrente.'); }
+User::audit('pma_export_pdf','pma',$id ?: $eventId,'tipo='.$type);
 
 if ($type === 'paziente' && $id > 0) {
     $stP = $pdo->prepare("SELECT * FROM pma_pazienti WHERE id = ? AND event_id = ?");
     $stP->execute([$id, $eventId]);
     $paziente = $stP->fetch(PDO::FETCH_ASSOC);
 
-    if (!$paziente) exit('Paziente non trovato.');
+    if (!$paziente) { http_response_code(403); exit('Paziente non trovato in questo evento.'); }
 
     $stD = $pdo->prepare("SELECT * FROM pma_diario_clinico WHERE paziente_id = ? ORDER BY created_at ASC");
     $stD->execute([$id]);
@@ -52,6 +47,8 @@ if ($type === 'paziente' && $id > 0) {
     $stPr = $pdo->prepare("SELECT * FROM pma_prescrizioni WHERE paziente_id = ? ORDER BY id ASC");
     $stPr->execute([$id]);
     $prescrizioni = $stPr->fetchAll(PDO::FETCH_ASSOC);
+    $stAdd=$pdo->prepare("SELECT * FROM pma_addenda WHERE paziente_id=? ORDER BY recorded_at,id"); $stAdd->execute([$id]); $addenda=$stAdd->fetchAll(PDO::FETCH_ASSOC);
+    $stSom=$pdo->prepare("SELECT * FROM pma_somministrazioni WHERE paziente_id=? ORDER BY recorded_at,id"); $stSom->execute([$id]); $somministrazioni=$stSom->fetchAll(PDO::FETCH_ASSOC);
 
     $pdf = new GeemPdf('P', 'Report PMA Paziente', [
         'titolo_intestazione' => 'Posto Medico Avanzato - Scheda Clinica',
@@ -59,6 +56,7 @@ if ($type === 'paziente' && $id > 0) {
     $pdf->AddPage();
     $pdf->SetFont('helvetica', '', 9);
 
+    $p0Attivi=0;$deceduti=0; foreach($tutti as $pp){ if(($pp['codice_triage_attuale']??'')==='P0' && ($pp['stato_paziente']??'')!=='CHIUSO') $p0Attivi++; if(($pp['esito_uscita']??'')==='DECEDUTO') $deceduti++; }
     $html = '
     <p style="font-size:9.5pt; margin-bottom: 10px;">Evento: <strong>'.h($event['nome'] ?? '').'</strong> | Codice Paziente: <strong>'.h($paziente['codice_pma'] ?? '').'</strong> | Ingresso: '.h($paziente['ora_ingresso'] ?? '').'</p>
     
@@ -74,6 +72,12 @@ if ($type === 'paziente' && $id > 0) {
             <td><b>Sesso:</b> '.h($paziente['sesso'] ?? '').' | <b>Età:</b> '.h($paziente['eta_presunta'] ?? 'N.D.').'</td>
             <td><b>Mezzo Arrivo:</b> '.h($paziente['mezzo_arrivo'] ?? 'N.D.').'</td>
         </tr>
+        <tr><td><b>Identità:</b> '.h($paziente['identita_stato'] ?? 'IGNOTA').' | <b>CF:</b> '.h($paziente['codice_fiscale'] ?? '-').'</td><td><b>Nascita:</b> '.h($paziente['data_nascita'] ?? '-').' | <b>Stato:</b> '.h($paziente['stato_paziente'] ?? '-').'</td></tr>
+        <tr><td colspan="2"><b>ALLERGIE:</b> '.h($paziente['allergie'] ?? 'Non registrate').'</td></tr>
+        <tr><td><b>Patologie croniche:</b> '.h($paziente['patologie_croniche'] ?? '-').'</td><td><b>Terapie in corso:</b> '.h($paziente['terapie_corso'] ?? '-').'</td></tr>
+        <tr><td><b>Sintomi:</b> '.h($paziente['sintomi'] ?? '-').'</td><td><b>Diagnosi:</b> '.h($paziente['diagnosi'] ?? '-').'</td></tr>
+        <tr><td colspan="2"><b>Trattamenti:</b> '.h($paziente['trattamenti'] ?? '-').'</td></tr>
+        <tr><td><b>Peso/Altezza:</b> '.h($paziente['peso'] ?? '-').' kg / '.h($paziente['altezza'] ?? '-').' cm | <b>AVPU:</b> '.h($paziente['stato_coscienza_avpu'] ?? '-').'</td><td><b>Contaminato:</b> '.(!empty($paziente['is_contaminato'])?'SI':'NO').' | <b>Decontaminato:</b> '.(!empty($paziente['is_decontaminato'])?'SI':'NO').'</td></tr>
         <tr>
             <td colspan="2"><b>Segni Particolari:</b> '.h($paziente['segni_particolari'] ?? 'Nessuno').'</td>
         </tr>
@@ -87,7 +91,7 @@ if ($type === 'paziente' && $id > 0) {
             <th>Triage</th>
             <th>PA</th>
             <th>FC</th>
-            <th>SpO2</th>
+            <th>FC/FR</th><th>SpO2 aria/O2</th><th>Temp/EtCO2/Glic/Dolore</th>
             <th>GCS</th>
             <th>Note Evoluzione</th>
             <th>Operatore</th>
@@ -99,8 +103,9 @@ if ($type === 'paziente' && $id > 0) {
             <td>'.h(date('d/m H:i', strtotime($d['created_at']))).'</td>
             <td>'.h($d['codice_triage_momento']).'</td>
             <td>'.h($pa).'</td>
-            <td>'.h($d['frequenza_cardiaca'] ?? '-').'</td>
-            <td>'.h($d['spo2_aria'] ?? '-').'%</td>
+            <td>'.h(($d['frequenza_cardiaca'] ?? '-').' / '.($d['frequenza_respiratoria'] ?? '-')).'</td>
+            <td>'.h(($d['spo2_aria'] ?? '-').'% / '.($d['spo2_o2'] ?? '-').'%').'</td>
+            <td>'.h(($d['temperatura'] ?? '-').' / '.($d['etco2'] ?? '-').' / '.($d['glicemia'] ?? '-').' / '.($d['dolore'] ?? '-')).'</td>
             <td>'.h($d['gcs'] ?? '-').'</td>
             <td>'.h($d['note_evoluzione']).'</td>
             <td>'.h($d['operatore_nome']).' ('.h($d['operatore_ruolo']).')</td>
@@ -134,6 +139,9 @@ if ($type === 'paziente' && $id > 0) {
     }
     $html .= '</table>';
 
+    if (!empty($addenda)) { $html .= '<h3>Addendum e correzioni</h3><ul>'; foreach($addenda as $ad){ $html .= '<li>'.h($ad['recorded_at'].' '.$ad['tipo'].' '.($ad['autore_nome']??'').' '.($ad['motivo']??'')).'</li>'; } $html .= '</ul>'; }
+    if (!empty($somministrazioni)) { $html .= '<h3>Storico somministrazioni append-only</h3><ul>'; foreach($somministrazioni as $sm){ $html .= '<li>'.h($sm['recorded_at'].' '.$sm['tipo'].'/'.$sm['stato'].' '.($sm['somministrata_da_nome']??'').' ora clinica '.($sm['data_ora_somministrazione']??'').' '.($sm['motivo_correzione']??'')).'</li>'; } $html .= '</ul>'; }
+    $html .= '<p>Firma medico/responsabile: ______________________ &nbsp; Firma ricevente handover: ______________________</p>';
     if (($paziente['stato_paziente'] ?? '') === 'CHIUSO') {
         $html .= '<br><br>
         <table border="1" cellpadding="6" cellspacing="0" style="width:100%; background-color:#fff5f5; font-size:9pt; border-color: #fecaca;">
@@ -141,7 +149,7 @@ if ($type === 'paziente' && $id > 0) {
             <b>Esito:</b> '.h(str_replace('_', ' ', $paziente['esito_uscita'] ?? '')).'<br>
             <b>Ospedale:</b> '.h($paziente['ospedale_destinazione'] ?? '-').'<br>
             <b>Vettore:</b> '.h($paziente['vettore_evacuazione'] ?? '-').'<br>
-            <b>Codice Colore Missione:</b> '.h($paziente['codice_colore_missione'] ?? '-').'<br>
+            <b>Ora uscita:</b> '.h($paziente['ora_evacuazione'] ?? '-').'<br><b>Colore uscita:</b> '.h($paziente['codice_colore_uscita'] ?? '-').'<br><b>Codice Colore Missione:</b> '.h($paziente['codice_colore_missione'] ?? '-').'<br>
             <b>Codice Assegnazione:</b> '.h($paziente['codice_assegnazione'] ?? '-').'<br>
             <b>Scheda AREU:</b> '.h($paziente['codice_scheda_areu'] ?? '-').'<br>
             <b>Note:</b> '.h($paziente['note_chiusura'] ?? '-') .'
@@ -164,7 +172,7 @@ if ($type === 'paziente' && $id > 0) {
     $pdf->SetFont('helvetica', '', 9);
 
     $html = '
-    <p style="font-size:9.5pt; margin-bottom: 10px;">Evento: <strong>'.h($event['nome'] ?? '').'</strong> | Data Estrazione: '.date('d/m/Y H:i').'</p>
+    <p style="font-size:9.5pt; margin-bottom: 10px;">Evento: <strong>'.h($event['nome'] ?? '').'</strong> | Data Estrazione: '.date('d/m/Y H:i').' | Totale: '.count($tutti).' | P0 in carico: '.$p0Attivi.' | Deceduti accertati: '.$deceduti.'</p>
     
     <table border="1" cellpadding="5" cellspacing="0" style="width:100%; font-size:8.5pt; border-color: #d2d2d7;">
         <tr style="background-color:#f5f5f7; font-weight: bold;">
