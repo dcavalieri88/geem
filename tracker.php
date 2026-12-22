@@ -190,7 +190,8 @@ $linkWhatsApp = $numeroSalaOperativa !== '' ? 'https://wa.me/' . ltrim($numeroSa
         .status-warning { background: #fef3c7; color: #b45309; }
         .section-divider { border-top: 1px solid #cbd5e1; margin: 12px 0; padding-top: 8px; }
     </style>
-<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica1">
+<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica2">
+<script defer src="assets/accessibility.js?v=20261222grafica2"></script>
 </head>
 <body>
 

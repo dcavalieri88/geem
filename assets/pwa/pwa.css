@@ -25,3 +25,7 @@
 .pwa-connection{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));z-index:3200;max-width:min(92vw,430px);padding:12px 15px;border:2px solid #fbbf24;border-left:8px solid #b45309;border-radius:14px;background:#451a03;color:#fff7e6;box-shadow:0 16px 42px rgba(15,23,42,.32);font:750 15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 .pwa-connection[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){.pwa-loading{transition:none}.pwa-spinner{animation:none}}
+.pwa-install,.pwa-loading,.pwa-offline,.pwa-install button,.pwa-offline button{box-sizing:border-box}
+.pwa-install{flex-wrap:wrap}.pwa-install span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.pwa-offline{width:100%;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+@media print{.pwa-install,.pwa-loading,.pwa-connection{display:none!important}}

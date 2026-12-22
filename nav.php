@@ -36,7 +36,7 @@ $currentTenantId = Tenant::getCurrentId();
 <link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
 <script>document.body.classList.add(<?= json_encode(Tenant::themeClass()) ?>);</script>
 <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261218switchermobile1">
-<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica1">
+<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica2">
 <div class="navbar-container">
     <nav class="app-navbar-island" aria-label="Menu principale">
         <div class="nav-brand">

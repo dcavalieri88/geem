@@ -354,3 +354,12 @@ body.light-theme .tag-p3{color:#166534!important}
   .card-panel,.page-header-box{box-shadow:none!important;overflow:visible!important;break-inside:avoid}
   a{color:#000;text-decoration:none}
 }
+
+/* Rifiniture accessibilità e responsive 2026-12-22 */
+.navbar-container{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+.brand-sub,.org-type-badge,.nav-user small{font-size:max(.72rem,11px)!important}
+@media(max-width:768px){.card-panel table:not(.responsive-table),table.table-custom:not(.responsive-table){min-width:0}}
+@media(forced-colors:active){
+  html body :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline-color:CanvasText!important;box-shadow:none!important}
+  .btn,.badge,.triage-card-count,.bar i{forced-color-adjust:none;border:1px solid CanvasText}
+}

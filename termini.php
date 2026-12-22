@@ -15,7 +15,7 @@ $type=OrganizationType::normalize($_GET['tipo']??null); $meta=OrganizationType::
   <script defer src="assets/pwa/pwa.js?v=20261222pwa3" data-app-name="GEEM Hub"></script>
 
 <title>Termini e responsabilità • GEEM Hub</title><link rel="stylesheet" href="assets/geem.css?v=20261220multiorg1"><link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
-<style>body{margin:0;background:#f5f5f7}.wrap{max-width:920px;margin:auto;padding:24px}.card{background:#fff;border-radius:16px;padding:28px;box-shadow:0 8px 30px rgba(0,0,0,.08)}h1{color:var(--org-primary)}h2{margin-top:26px}.back{display:inline-block;margin-bottom:16px;color:var(--org-primary);font-weight:700}@media(max-width:600px){.wrap{padding:12px}.card{padding:20px}}</style><link rel="stylesheet" href="assets/design-system.css?v=20261222grafica1">
+<style>body{margin:0;background:#f5f5f7}.wrap{max-width:920px;margin:auto;padding:24px}.card{background:#fff;border-radius:16px;padding:28px;box-shadow:0 8px 30px rgba(0,0,0,.08)}h1{color:var(--org-primary)}h2{margin-top:26px}.back{display:inline-block;margin-bottom:16px;color:var(--org-primary);font-weight:700}@media(max-width:600px){.wrap{padding:12px}.card{padding:20px}}</style><link rel="stylesheet" href="assets/design-system.css?v=20261222grafica2">
 </head>
 <body class="<?=e(OrganizationType::cssClass($type))?>"><main class="wrap"><a class="back" href="richiesta_attivazione.php?tipo=<?=e($type)?>">← Torna alla richiesta</a><article class="card">
 <h1>Termini di utilizzo, privacy e responsabilità</h1><p><strong>Versione <?=e(OrganizationType::TERMS_VERSION)?></strong> · Percorso <?=e($meta['label'])?></p>
