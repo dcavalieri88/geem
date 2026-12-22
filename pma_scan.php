@@ -35,7 +35,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 $csrf=geem_csrf_token();
 ?><!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Verifica braccialetto PMA</title><style>body{font-family:system-ui,sans-serif;margin:24px;line-height:1.45}.card{max-width:640px;border:1px solid #ddd;border-radius:16px;padding:20px}button,input{min-height:48px;font-size:16px}button{padding:0 18px}.err{color:#b00020}.code{font-family:monospace;font-weight:800}</style><link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
-<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica3">
+<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica4">
 </head>
 <body class="<?= htmlspecialchars(Tenant::themeClass()) ?>"><main class="card"><h1>Verifica braccialetto PMA</h1>
 <?php if(!$logged): ?><p role="alert">Login e evento PMA attivo richiesti. Accedi a GEEM, entra nell'evento e scansiona di nuovo il braccialetto.</p><p><a href="login.php">Vai al login</a></p>
