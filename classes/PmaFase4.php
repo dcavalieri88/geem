@@ -159,9 +159,11 @@ class PmaFase4
     public static function canRead(): bool { return PmaFase0::canClinicalRead(); }
     public static function canWrite(): bool { return PmaFase0::canClinicalWrite(); }
     public static function canManage(): bool { return PmaFase0::isManager(); }
+    public static function canManageApiTokens(): bool { return User::isAdmin(); }
     private static function assertRead(): void { if(!self::canRead()) throw new RuntimeException('Accesso clinico PMA negato.'); }
     private static function assertWrite(): void { if(!self::canWrite()) throw new RuntimeException('Scrittura PMA negata per il tuo profilo.'); }
     private static function assertManage(string $what): void { if(!self::canManage()) throw new RuntimeException($what.' riservata a responsabile/admin.'); }
+    private static function assertAdminApi(string $what): void { if(!self::canManageApiTokens()) throw new RuntimeException($what.' riservata esclusivamente ad amministratore.'); }
     public static function assertEvent(PDO $pdo,int $eventId,bool $write=false): array {
         self::ensureSchema($pdo);
         $e=PmaFase0::event($pdo,$eventId,$write);
@@ -573,7 +575,7 @@ class PmaFase4
         } catch(Throwable $e) { if($ownTx&&$pdo->inTransaction()) $pdo->rollBack(); throw $e; }
     }
     public static function createApiToken(PDO $pdo,int $eventId,array $in): array {
-        self::assertManage('Creazione token API'); self::assertEvent($pdo,$eventId,true);
+        self::assertAdminApi('Creazione token API'); self::assertEvent($pdo,$eventId,true);
         $cfg=self::integrationConfig($pdo,$eventId);
         if(empty($cfg['api_enabled'])) throw new RuntimeException('API PMA disattivata per questo evento.');
         $label=self::text($in['etichetta']??null,120,'Etichetta token',true);
@@ -592,7 +594,7 @@ class PmaFase4
         return ['token_uuid'=>$uuid,'etichetta'=>$label,'token'=>$token,'scopes'=>$scopes,'expires_at'=>$expires];
     }
     public static function apiTokens(PDO $pdo,int $eventId): array {
-        self::assertManage('Elenco token API'); self::assertEvent($pdo,$eventId,false);
+        self::assertAdminApi('Elenco token API'); self::assertEvent($pdo,$eventId,false);
         $where='event_id=?';$params=[$eventId];
         if(PmaFase0::isHub()){$where.=' AND comitato_id=?';$params[]=PmaFase0::tenantId();}
         $s=$pdo->prepare("SELECT token_uuid,etichetta,scopes_json,expires_at,revoked_at,last_used_at,created_by_nome,created_at
@@ -600,7 +602,7 @@ class PmaFase4
         $s->execute($params); return $s->fetchAll(PDO::FETCH_ASSOC);
     }
     public static function revokeApiToken(PDO $pdo,int $eventId,array $in): array {
-        self::assertManage('Revoca token API'); self::assertEvent($pdo,$eventId,true);
+        self::assertAdminApi('Revoca token API'); self::assertEvent($pdo,$eventId,true);
         $uuid=self::text($in['token_uuid']??null,36,'Token',true);
         $motivo=self::text($in['motivo']??null,1000,'Motivo revoca',true);
         $where='token_uuid=? AND event_id=? AND revoked_at IS NULL';$params=[$uuid,$eventId];
@@ -944,7 +946,7 @@ class PmaFase4
             'scans'=>self::scans($pdo,$eventId,null),
             'patients'=>self::patientExportRows($pdo,$eventId,null,false,true),
             'patient_options'=>array_map(static fn($p)=>['id'=>(int)$p['id'],'codice_pma'=>$p['codice_pma'],'codice_triage_attuale'=>$p['codice_triage_attuale'],'stato_paziente'=>$p['stato_paziente']],self::patientsForExport($pdo,$eventId,null)),
-            'api_tokens'=>self::canManage()?self::apiTokens($pdo,$eventId):[],
+            'api_tokens'=>self::canManageApiTokens()?self::apiTokens($pdo,$eventId):[],
             'export_logs'=>self::canManage()?self::historyRows($pdo,'pma_export_log',$eventId,null,50):[],
             'import_logs'=>self::canManage()?self::historyRows($pdo,'pma_import_log',$eventId,null,50):[]];
     }

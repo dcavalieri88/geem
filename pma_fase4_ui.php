@@ -128,7 +128,7 @@ $GLOBALS['pma4_assets_printed']=true;
 </div></details>
 
 <details id="pma4-integrazioni"><summary>Integrazioni predisposte, API ed export</summary><div class="pma4-body">
-<?php if(!empty($_SESSION['pma4_api_token_once'])): ?>
+<?php if(PmaFase4::canManageApiTokens()&&!empty($_SESSION['pma4_api_token_once'])): ?>
   <div class="pma4-card" role="alert"><strong>Token API mostrato una sola volta</strong><br>
   <span class="pma4-code"><?= $pma4H($_SESSION['pma4_api_token_once']) ?></span><br>
   Conservalo in un gestore segreti. Non inviarlo in chat o email.</div>
@@ -153,7 +153,7 @@ $GLOBALS['pma4_assets_printed']=true;
   <label>Note<input name="note" value="<?= $pma4H($cfg['note']??'') ?>"></label>
   <button class="btn" type="submit">Salva configurazione</button>
 </form>
-<h3>Crea token API scoped evento/tenant</h3>
+<?php if(PmaFase4::canManageApiTokens()): ?><h3>Token API (solo amministratore)</h3>
 <form method="post" class="pma4-form">
   <?= $pma4Hidden('pma4_api_token_create') ?>
   <label>Etichetta<input name="etichetta" required placeholder="Sistema ricevente / test"></label>
@@ -172,7 +172,7 @@ $GLOBALS['pma4_assets_printed']=true;
 <input type="hidden" name="token_uuid" value="<?= $pma4H($t['token_uuid']) ?>">
 <input name="motivo" required placeholder="Motivo revoca" aria-label="Motivo revoca">
 <button class="btn" type="submit">Revoca</button></form><?php endif; ?></td></tr>
-<?php endforeach; ?></tbody></table></div>
+<?php endforeach; ?></tbody></table></div><?php endif; ?>
 <h3>Validazione import controllata</h3>
 <form method="post" enctype="multipart/form-data" class="pma4-form">
   <?= $pma4Hidden('pma4_import_validate') ?>
