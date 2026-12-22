@@ -11,8 +11,8 @@ $type=OrganizationType::normalize($_GET['tipo']??null); $meta=OrganizationType::
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="GEEM Hub">
   <link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
-  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa1">
-  <script defer src="assets/pwa/pwa.js?v=20261222pwa1" data-app-name="GEEM Hub"></script>
+  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa2">
+  <script defer src="assets/pwa/pwa.js?v=20261222pwa2" data-app-name="GEEM Hub"></script>
 
 <title>Termini e responsabilità • GEEM Hub</title><link rel="stylesheet" href="assets/geem.css?v=20261220multiorg1"><link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
 <style>body{margin:0;background:#f5f5f7}.wrap{max-width:920px;margin:auto;padding:24px}.card{background:#fff;border-radius:16px;padding:28px;box-shadow:0 8px 30px rgba(0,0,0,.08)}h1{color:var(--org-primary)}h2{margin-top:26px}.back{display:inline-block;margin-bottom:16px;color:var(--org-primary);font-weight:700}@media(max-width:600px){.wrap{padding:12px}.card{padding:20px}}</style></head>

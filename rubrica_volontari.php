@@ -100,7 +100,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_pdf') {
         $pdf->Cell(array_sum($w), 8, 'Nessun volontario trovato', 1, 1, 'C');
     }
 
-    $pdf->Output('rubrica_volontari_' . date('Y-m-d') . '.pdf', 'D');
+    $pdf->Output('rubrica_volontari_' . date('Y-m-d') . '.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
     exit;
 }
 
@@ -380,7 +380,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
             <div class="action-group">
                 <?php if ($canModify): ?><a href="rubrica_volontari.php<?= $showArchived ? '' : '?archiviati=1' ?>" class="btn btn-secondary"><?= $showArchived ? 'Mostra attivi' : 'Mostra archiviati' ?></a><?php endif; ?>
                 <a href="rubrica_volontari.php?action=export_csv" class="btn btn-success">&#128228; Esporta CSV</a>
-                <a href="rubrica_volontari.php?action=export_pdf" target="_blank" class="btn btn-secondary">&#128438; Stampa PDF (TCPDF)</a>
+                <a href="rubrica_volontari.php?action=export_pdf" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima PDF</a> <a href="rubrica_volontari.php?action=export_pdf&download=1" download data-no-loading class="btn btn-secondary">Scarica PDF</a>
             </div>
         </div>
 

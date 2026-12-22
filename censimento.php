@@ -176,7 +176,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_pdf') {
         $pdf->Cell(array_sum($w), 8, 'Nessun nucleo familiare censito', 1, 1, 'C');
     }
 
-    $pdf->Output('censimento_popolazione_' . date('Y-m-d') . '.pdf', 'I');
+    $pdf->Output('censimento_popolazione_' . date('Y-m-d') . '.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
     exit;
 }
 
@@ -541,7 +541,7 @@ $elencoNuclei = $nuclei->fetchAll(PDO::FETCH_ASSOC);
             </div>
             <div class="action-group">
                 <a href="censimento.php?action=export_csv" class="btn btn-success">&#128228; Esporta CSV</a>
-                <a href="censimento.php?action=export_pdf" target="_blank" class="btn btn-secondary">&#128438; Stampa PDF (TCPDF)</a>
+                <a href="censimento.php?action=export_pdf" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima PDF</a> <a href="censimento.php?action=export_pdf&download=1" download data-no-loading class="btn btn-secondary">Scarica PDF</a>
             </div>
         </div>
 

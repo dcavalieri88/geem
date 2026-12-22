@@ -437,7 +437,7 @@ try {
                     <h2 style="font-size: 1.1rem; color: var(--text-main);">Giacenze e Materiali A Sistema</h2>
                     <div class="action-group">
                         <?php if ($canExport): ?>
-                            <a href="magazzino_export_pdf.php" class="btn btn-secondary" style="font-size: 0.85rem; padding: 8px 14px;">Esporta Inventario PDF</a>
+                            <a href="magazzino_export_pdf.php" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary" style="font-size: 0.85rem; padding: 8px 14px;">Anteprima Inventario PDF</a> <a href="magazzino_export_pdf.php?download=1" download data-no-loading class="btn btn-secondary" style="font-size: 0.85rem; padding: 8px 14px;">Scarica Inventario PDF</a>
                         <?php endif; ?>
                         <?php if ($canRettificare): ?>
                             <a href="magazzino_rettifica.php" class="btn btn-warning" style="font-size: 0.85rem; padding: 8px 14px;">Rettifica Giacenza</a>
@@ -575,7 +575,7 @@ try {
                                     <td><span class="badge badge-<?= $d['stato_ddt'] ?>"><?= strtoupper(htmlspecialchars($d['stato_ddt'])) ?></span></td>
                                     <td>
                                         <?php if ($canExport): ?>
-                                            <a href="magazzino_ddt_stampa.php?id=<?= $d['id'] ?>" target="_blank" class="btn-print">Stampa PDF</a>
+                                            <a href="magazzino_ddt_stampa.php?id=<?= $d['id'] ?>" target="_blank" rel="noopener" data-no-loading class="btn-print">Anteprima PDF</a> <a href="magazzino_ddt_stampa.php?id=<?= $d['id'] ?>&download=1" download data-no-loading class="btn-print">Scarica PDF</a>
                                         <?php else: ?>
                                             <span class="u-text-muted">-</span>
                                         <?php endif; ?>

@@ -150,7 +150,7 @@ if ($type === 'paziente' && $id > 0) {
     }
 
     $pdf->writeHTML($html, true, false, true, false, '');
-    $pdf->Output('Scheda_Paziente_'.$paziente['codice_pma'].'.pdf', 'I');
+    $pdf->Output('Scheda_Paziente_'.$paziente['codice_pma'].'.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
 
 } else {
     $stAll = $pdo->prepare("SELECT * FROM pma_pazienti WHERE event_id = ? ORDER BY id ASC");
@@ -195,5 +195,5 @@ if ($type === 'paziente' && $id > 0) {
     $html .= '</table>';
 
     $pdf->writeHTML($html, true, false, true, false, '');
-    $pdf->Output('Registro_Generale_PMA.pdf', 'I');
+    $pdf->Output('Registro_Generale_PMA.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
 }

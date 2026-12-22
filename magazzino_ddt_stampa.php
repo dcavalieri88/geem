@@ -167,4 +167,4 @@ foreach (['Firma Responsabile Carico (Magazzino)', 'Firma Conducente / Vettore',
 }
 
 $nomeFile = 'DDT_' . preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)$ddt['numero_ddt']) . '.pdf';
-$pdf->Output($nomeFile, 'I');
+$pdf->Output($nomeFile, ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));

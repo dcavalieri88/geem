@@ -120,7 +120,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_pdf') {
         $pdf->Cell(array_sum($w), 9, 'Nessun apparato radio trovato', 1, 1, 'C');
     }
 
-    $pdf->Output('inventario_radio_' . date('Y-m-d') . '.pdf', 'D');
+    $pdf->Output('inventario_radio_' . date('Y-m-d') . '.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
     exit;
 }
 
@@ -444,7 +444,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
             <div class="action-group">
                 <?php if ($canModify): ?><a href="gestione_radio.php<?= $showArchived ? '' : '?archiviati=1' ?>" class="btn btn-secondary"><?= $showArchived ? 'Mostra attivi' : 'Mostra archiviati' ?></a><?php endif; ?>
                 <a href="gestione_radio.php?action=export_csv" class="btn btn-success">&#128228; Esporta CSV</a>
-                <a href="gestione_radio.php?action=export_pdf" target="_blank" class="btn btn-secondary">&#128438; Stampa PDF (TCPDF)</a>
+                <a href="gestione_radio.php?action=export_pdf" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima PDF</a> <a href="gestione_radio.php?action=export_pdf&download=1" download data-no-loading class="btn btn-secondary">Scarica PDF</a>
             </div>
         </div>
 

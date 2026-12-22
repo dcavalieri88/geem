@@ -1016,7 +1016,7 @@ function formatStatoPaziente($stato) {
             </div>
             <div class="header-actions">
                 <a href="pma_monitor.php" target="_blank" class="btn" style="background:#0284c7;">Monitor</a>
-                <a href="pma_report_pdf.php?type=registro" target="_blank" class="btn btn-secondary">Registro PDF</a>
+                <a href="pma_report_pdf.php?type=registro" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima Registro PDF</a> <a href="pma_report_pdf.php?type=registro&download=1" download data-no-loading class="btn btn-secondary">Scarica Registro PDF</a>
                 <?php if ($canCreate && !$isVolunteer): ?>
                     <button type="button" class="btn" onclick="openModal('gateModal')">+ Gate Inizio Triage</button>
                 <?php endif; ?>
@@ -1084,7 +1084,7 @@ function formatStatoPaziente($stato) {
                         <h2 style="font-size: 1.15rem; color: var(--text-main); margin: 0; font-weight: 700; word-break: break-all;"><?= htmlspecialchars($selectedPaziente['codice_pma']) ?> - <?= htmlspecialchars(($selectedPaziente['cognome'] ?? '') . ' ' . ($selectedPaziente['nome'] ?? '')) ?></h2>
                         <p style="font-size: 0.82rem; color: var(--text-muted); margin-top: 4px;">Ingresso: <?= date('d/m/Y H:i', strtotime($selectedPaziente['ora_ingresso'])) ?> • Stato: <strong style="color:#2563eb;"><?= formatStatoPaziente($selectedPaziente['stato_paziente']) ?></strong> • Triage: <span class="badge-triage bg-<?= strtolower(htmlspecialchars($selectedPaziente['codice_triage_attuale'])) ?>"><?= htmlspecialchars($selectedPaziente['codice_triage_attuale']) ?></span></p>
                     </div>
-                    <a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>" target="_blank" class="btn btn-small btn-success">Stampa Scheda PDF</a>
+                    <a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>" target="_blank" rel="noopener" data-no-loading class="btn btn-small btn-success">Anteprima Scheda PDF</a> <a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>&download=1" download data-no-loading class="btn btn-small btn-success">Scarica Scheda PDF</a>
                 </div>
 
                 <!-- MODULO UNIFICATO STATO OPERATIVO E TRIAGE -->

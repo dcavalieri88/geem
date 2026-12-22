@@ -243,7 +243,7 @@ if ($isExportPdf) {
 
     $pdf->writeHTML($html, true, false, true, false, '');
     @ob_end_clean();
-    $pdf->Output('report_operativo_' . date('Ymd_His') . '.pdf', 'I');
+    $pdf->Output('report_operativo_' . date('Ymd_His') . '.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
     exit;
 }
 ?>
@@ -428,7 +428,7 @@ if ($isExportPdf) {
                 </select>
             </div>
             <div>
-                <a href="reportistica.php?event_id=<?= htmlspecialchars($selectedEventId) ?>&tab=<?= htmlspecialchars($tab) ?>&export=pdf" class="btn-pdf">&#128228; Esporta Report PDF Ufficiale</a>
+                <a href="reportistica.php?event_id=<?= htmlspecialchars($selectedEventId) ?>&tab=<?= htmlspecialchars($tab) ?>&export=pdf" target="_blank" rel="noopener" data-no-loading class="btn-pdf">Anteprima Report PDF</a> <a href="reportistica.php?event_id=<?= htmlspecialchars($selectedEventId) ?>&tab=<?= htmlspecialchars($tab) ?>&export=pdf&download=1" download data-no-loading class="btn-pdf">Scarica Report PDF</a>
             </div>
         </form>
 

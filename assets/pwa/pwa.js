@@ -53,12 +53,13 @@
   window.addEventListener('load',hide);
   setTimeout(hide,12000); // mai bloccato
   function isDownloadOrExternal(a,url){
-    if(a.hasAttribute('download'))return true;
+    if(a.hasAttribute('download')||a.hasAttribute('data-no-loading'))return true;
     if(a.target&&a.target!=='_self')return true;
     if(url.origin!==window.location.origin)return true;
     if(!url.pathname.startsWith(base.pathname))return true;
     if(/\.(?:pdf|csv|xlsx?|zip|docx?|png|jpe?g)$/i.test(url.pathname))return true;
-    if(/(?:export|allegato|download|stampa|pdf)/i.test(url.pathname))return true;
+    if(/(?:export|allegato|download|stampa|pdf)/i.test(url.pathname+url.search))return true;
+    if(/(?:[?&](?:download|preview)=1(?:&|$)|[?&](?:export|action)=(?:pdf|donazioni_pdf|pdf_triennale|export_pdf|csv|donazioni_csv|zip)(?:&|$))/i.test(url.search))return true;
     return false;
   }
   document.addEventListener('click',function(ev){
@@ -68,7 +69,7 @@
     var url;try{url=new URL(a.href,window.location.href);}catch(e){return;}
     if(url.href===window.location.href)return;
     if(isDownloadOrExternal(a,url))return;
-    show(120);
+    show(120);setTimeout(hide,15000);
   },true);
   document.addEventListener('submit',function(ev){
     var form=ev.target;
@@ -76,7 +77,7 @@
     var action=form.getAttribute('action')||window.location.href;
     var url;try{url=new URL(action,window.location.href);}catch(e){return;}
     if(url.origin!==window.location.origin||!url.pathname.startsWith(base.pathname))return;
-    if(/(?:export|allegato|download|stampa|pdf)/i.test(url.pathname))return;
+    if(/(?:export|allegato|download|stampa|pdf)/i.test(url.pathname+url.search))return;
     show(120);
     setTimeout(hide,15000);
   },true);

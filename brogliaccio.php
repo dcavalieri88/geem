@@ -123,7 +123,7 @@ if ($isExportPdf) {
 
     $pdf->writeHTML($html, true, false, true, false, '');
     @ob_end_clean();
-    $pdf->Output('brogliaccio_' . preg_replace('/[^a-zA-Z0-9]/', '_', $eventName) . '_' . date('Ymd_His') . '.pdf', 'I');
+    $pdf->Output('brogliaccio_' . preg_replace('/[^a-zA-Z0-9]/', '_', $eventName) . '_' . date('Ymd_His') . '.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
     exit;
 }
 
@@ -235,7 +235,7 @@ $canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
                 <p class="subtitle">Registro cronologico isolato e dedicato esclusivamente a questa emergenza/evento.</p>
             </div>
             <div>
-                <a href="brogliaccio.php?export=pdf" target="_blank" class="btn btn-success">&#128228; Esporta Brogliaccio PDF</a>
+                <a href="brogliaccio.php?export=pdf" target="_blank" rel="noopener" data-no-loading class="btn btn-success">Anteprima PDF</a> <a href="brogliaccio.php?export=pdf&download=1" download data-no-loading class="btn btn-success">Scarica PDF</a>
             </div>
         </div>
 

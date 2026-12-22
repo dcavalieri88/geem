@@ -149,5 +149,5 @@ if (empty($articoli)) {
 }
 
 User::audit('magazzino_inventario_pdf_esportato', 'articoli', null, 'Articoli esportati: ' . $totaleArticoli);
-$pdf->Output('inventario_magazzino_' . date('Y-m-d_His') . '.pdf', 'D');
+$pdf->Output('inventario_magazzino_' . date('Y-m-d_His') . '.pdf', ((($_GET['download'] ?? '') === '1') ? 'D' : 'I'));
 exit;

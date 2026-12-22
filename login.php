@@ -170,8 +170,8 @@ $title = 'Login';
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="GEEM Hub">
   <link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
-  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa1">
-  <script defer src="assets/pwa/pwa.js?v=20261222pwa1" data-app-name="GEEM Hub"></script>
+  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa2">
+  <script defer src="assets/pwa/pwa.js?v=20261222pwa2" data-app-name="GEEM Hub"></script>
 
   <title><?= e($title) ?> • GEEM Hub</title>
   <link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
