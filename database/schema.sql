@@ -615,6 +615,14 @@ CREATE TABLE IF NOT EXISTS pma_pazienti (
   riapertura_motivo TEXT NULL,
   client_request_id CHAR(36) NULL,
   version INT NOT NULL DEFAULT 1,
+  pma_area_id BIGINT UNSIGNED NULL,
+  pma_postazione_id BIGINT UNSIGNED NULL,
+  pma_queue_status VARCHAR(40) NOT NULL DEFAULT 'ATTESA_VALUTAZIONE',
+  pma_queue_since DATETIME NULL,
+  pma_next_reassessment_at DATETIME NULL,
+  pma_ready_evacuation_at DATETIME NULL,
+  pma_assigned_volunteer_id INT NULL,
+  pma_assigned_nome VARCHAR(150) NULL,
   created_at DATETIME NULL,
   updated_at DATETIME NULL,
   sync_uuid CHAR(36) NULL,
@@ -725,6 +733,117 @@ CREATE TABLE IF NOT EXISTS pma_somministrazioni (
   INDEX idx_pma_somm_prescrizione (prescrizione_id, recorded_at),
   INDEX idx_pma_somm_paziente (paziente_id, recorded_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pma_schema_migrations (
+  migration_key VARCHAR(60) PRIMARY KEY,
+  applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pma_config (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sync_uuid CHAR(36) NULL, comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  event_id INT NOT NULL,
+  stato_operativo VARCHAR(30) NOT NULL DEFAULT 'PREPARAZIONE',
+  capacita_totale INT NOT NULL DEFAULT 30,
+  responsabile_volunteer_id INT NULL, responsabile_nome VARCHAR(150) NULL,
+  sostituto_volunteer_id INT NULL, sostituto_nome VARCHAR(150) NULL,
+  apertura_at DATETIME NULL, chiusura_at DATETIME NULL, note_comando TEXT NULL,
+  soglia_attesa_min INT NOT NULL DEFAULT 30,
+  soglia_rivalutazione_min INT NOT NULL DEFAULT 15,
+  soglia_evacuzione_min INT NOT NULL DEFAULT 30,
+  soglia_fermo_min INT NOT NULL DEFAULT 120,
+  client_request_id CHAR(36) NULL,
+  UNIQUE KEY uq_pma_config_event(event_id),
+  UNIQUE KEY uq_pma_config_uuid(sync_uuid),
+  UNIQUE KEY uq_pma_config_request(client_request_id),
+  INDEX idx_pma_config_tenant(comitato_id,event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_config_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sync_uuid CHAR(36) NULL, comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  event_id INT NOT NULL, config_id BIGINT UNSIGNED NULL,
+  tipo VARCHAR(40) NOT NULL, payload_json LONGTEXT NULL,
+  autore_user_id INT NULL, autore_nome VARCHAR(150) NULL,
+  autore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL,
+  recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_pma_cfg_hist_uuid(sync_uuid),
+  UNIQUE KEY uq_pma_cfg_hist_request(client_request_id),
+  INDEX idx_pma_cfg_hist_event(event_id,recorded_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_aree (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sync_uuid CHAR(36) NULL, comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  event_id INT NOT NULL, codice VARCHAR(40) NOT NULL,
+  nome VARCHAR(100) NOT NULL, tipo VARCHAR(40) NOT NULL,
+  capacita INT NOT NULL DEFAULT 0, attiva TINYINT(1) NOT NULL DEFAULT 1,
+  ordinamento INT NOT NULL DEFAULT 0,
+  responsabile_volunteer_id INT NULL, responsabile_nome VARCHAR(150) NULL,
+  note VARCHAR(255) NULL, client_request_id CHAR(36) NULL,
+  UNIQUE KEY uq_pma_aree_uuid(sync_uuid),
+  UNIQUE KEY uq_pma_aree_request(client_request_id),
+  UNIQUE KEY uq_pma_aree_event_code(event_id,codice),
+  INDEX idx_pma_aree_event(event_id,attiva,ordinamento)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_postazioni (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sync_uuid CHAR(36) NULL, comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  event_id INT NOT NULL, area_id BIGINT UNSIGNED NOT NULL,
+  codice VARCHAR(40) NOT NULL, nome VARCHAR(100) NOT NULL,
+  stato VARCHAR(30) NOT NULL DEFAULT 'LIBERA',
+  note VARCHAR(255) NULL, client_request_id CHAR(36) NULL,
+  UNIQUE KEY uq_pma_post_uuid(sync_uuid),
+  UNIQUE KEY uq_pma_post_request(client_request_id),
+  UNIQUE KEY uq_pma_post_event_code(event_id,codice),
+  INDEX idx_pma_post_area(area_id,stato)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_assegnazioni (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sync_uuid CHAR(36) NULL, comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  event_id INT NOT NULL, paziente_id INT NOT NULL,
+  area_id BIGINT UNSIGNED NOT NULL, postazione_id BIGINT UNSIGNED NULL,
+  inizio_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  fine_at DATETIME NULL, motivo VARCHAR(255) NULL,
+  operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL,
+  client_request_id CHAR(36) NULL,
+  active_paziente_id INT GENERATED ALWAYS AS (CASE WHEN fine_at IS NULL THEN paziente_id ELSE NULL END) STORED,
+  active_postazione_id BIGINT UNSIGNED GENERATED ALWAYS AS (CASE WHEN fine_at IS NULL THEN postazione_id ELSE NULL END) STORED,
+  UNIQUE KEY uq_pma_ass_uuid(sync_uuid),
+  UNIQUE KEY uq_pma_ass_request(client_request_id),
+  UNIQUE KEY uq_pma_ass_active_patient(active_paziente_id),
+  UNIQUE KEY uq_pma_ass_active_post(active_postazione_id),
+  INDEX idx_pma_ass_event(event_id,fine_at),
+  INDEX idx_pma_ass_patient(paziente_id,inizio_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_equipe (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sync_uuid CHAR(36) NULL, comitato_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  event_id INT NOT NULL, volunteer_id INT NOT NULL,
+  volunteer_nome VARCHAR(150) NULL, funzione VARCHAR(40) NOT NULL,
+  area_id BIGINT UNSIGNED NULL, turno_inizio DATETIME NULL,
+  turno_fine DATETIME NULL, stato VARCHAR(30) NOT NULL DEFAULT 'PRESENTE',
+  note VARCHAR(255) NULL, client_request_id CHAR(36) NULL,
+  UNIQUE KEY uq_pma_equipe_uuid(sync_uuid),
+  UNIQUE KEY uq_pma_equipe_request(client_request_id),
+  INDEX idx_pma_equipe_event(event_id,stato,funzione),
+  INDEX idx_pma_equipe_vol(volunteer_id,event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS rendicontazione_movimenti (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

@@ -3,6 +3,7 @@ require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/PmaFase0.php';
+require_once __DIR__ . '/classes/PmaFase1.php';
 User::requirePmaAccess();
 require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/GeemPdf.php';
@@ -19,9 +20,10 @@ if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
     exit('Accesso non autorizzato.');
 }
 
-if (!PmaFase0::canExport()) {
+$typeReq=$_GET['type'] ?? 'registro';
+if (($typeReq==='comando' && !PmaFase0::canAggregate()) || ($typeReq!=='comando' && !PmaFase0::canExport())) {
     http_response_code(403);
-    exit('Accesso negato: registro PMA riservato a operatori, responsabili e amministratori.');
+    exit('Accesso negato al report PMA per il tuo profilo.');
 }
 
 $pdo = DB::pdo();
@@ -32,10 +34,31 @@ $eventId = (int)$_SESSION['active_event_id'];
 $type = $_GET['type'] ?? 'registro';
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
-try { PmaFase0::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database PMA.'); }
+try { PmaFase1::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database PMA.'); }
 $event = PmaFase0::event($pdo,$eventId,false);
 if (!$event) { unset($_SESSION['active_event_id'],$_SESSION['active_event_name'],$_SESSION['is_pma_active']); http_response_code(403); exit('Evento PMA non disponibile nel contesto corrente.'); }
 User::audit('pma_export_pdf','pma',$id ?: $eventId,'tipo='.$type);
+
+
+if ($type === 'comando') {
+    $d=PmaFase1::dashboard($pdo,$eventId);$cfg=$d['config'];$showNames=PmaFase0::canSeeNamesOnMonitor();
+    $pdf=new GeemPdf('L','Report Comando PMA',['titolo_intestazione'=>'Posto Medico Avanzato - Comando e Flusso']);
+    $pdf->AddPage('L','A4');$pdf->SetFont('helvetica','',9);
+    $html='<p>Evento: <strong>'.h($event['nome']??'').'</strong> | Generato '.date('d/m/Y H:i').' | Stato '.h($cfg['stato_operativo']??'NON INIZIALIZZATO').($showNames?' | Responsabile '.h($cfg['responsabile_nome']??'-').' | Sostituto '.h($cfg['sostituto_nome']??'-'):'').'</p>';
+    $html.='<h3>Capacità e saturazione</h3><p>Occupate '.(int)$d['occupied'].' / '.(int)$d['capacity'].' | Saturazione '.($d['saturation']===null?'n.d.':h($d['saturation']).'%').' | Pazienti in carico '.count($d['patients']).' | Oltre soglia '.count($d['stuck']).'</p>';
+    $html.='<table border="1" cellpadding="4" cellspacing="0" style="width:100%"><tr style="background-color:#f5f5f7"><th>Area</th><th>Tipo</th><th>Occupati/Capacità</th><th>Libere</th><th>Pulizia</th><th>Fuori servizio</th><th>Responsabile</th></tr>';
+    foreach($d['areas'] as $a)$html.='<tr><td>'.h($a['nome']).'</td><td>'.h($a['tipo']).'</td><td>'.(int)$a['occupati'].'/'.(int)$a['capacita'].'</td><td>'.(int)$a['libere'].'</td><td>'.(int)$a['pulizia'].'</td><td>'.(int)$a['fuori_servizio'].'</td><td>'.h($showNames?($a['responsabile_nome']??'-'):'-').'</td></tr>';
+    $html.='</table><h3>Code operative</h3><table border="1" cellpadding="4" cellspacing="0" style="width:100%"><tr style="background-color:#f5f5f7"><th>Coda</th><th>Pazienti</th><th>Codici</th></tr>';
+    foreach(['ATTESA_TRIAGE'=>'Attesa triage','ATTESA_VALUTAZIONE'=>'Attesa valutazione','IN_TRATTAMENTO'=>'In trattamento','ATTESA_RIVALUTAZIONE'=>'Attesa rivalutazione','PRONTO_EVACUAZIONE'=>'Pronti evacuazione'] as $qk=>$ql){$codes=[];foreach($d['queues'][$qk]??[] as $pp)$codes[]=$pp['codice_pma'].' '.$pp['codice_triage_attuale'].' '.$pp['queue_minutes'].'m';$html.='<tr><td>'.h($ql).'</td><td>'.count($d['queues'][$qk]??[]).'</td><td>'.h(implode(', ',$codes)).'</td></tr>';}
+    $html.='</table><h3>Occupancy postazioni</h3><table border="1" cellpadding="4" cellspacing="0" style="width:100%"><tr style="background-color:#f5f5f7"><th>Area</th><th>Postazione</th><th>Stato</th><th>Paziente</th></tr>';
+    foreach($d['positions'] as $pos){$pat=$pos['codice_pma']??'-';if($showNames&&!empty($pos['paziente_id']))$pat.=' '.trim(($pos['cognome']??'').' '.($pos['nome']??''));$html.='<tr><td>'.h($pos['area_nome']).'</td><td>'.h($pos['codice']).'</td><td>'.h($pos['stato']).'</td><td>'.h($pat).'</td></tr>';}
+    $html.='</table><h3>Équipe e turni</h3><table border="1" cellpadding="4" cellspacing="0" style="width:100%"><tr style="background-color:#f5f5f7"><th>Volontario</th><th>Funzione</th><th>Area</th><th>Turno</th><th>Stato</th><th>Carico</th></tr>';
+    foreach($d['team'] as $t)$html.='<tr><td>'.h($showNames?$t['volunteer_nome']:'Operatore').'</td><td>'.h($t['funzione']).'</td><td>'.h($t['area_nome']??'Tutto PMA').'</td><td>'.h(($t['turno_inizio']??'-').' - '.($t['turno_fine']??'-')).'</td><td>'.h($t['stato']).'</td><td>'.(int)$t['carico'].'</td></tr>';
+    $html.='</table>';if(PmaFase0::canClinicalRead() && !empty($cfg['note_comando']))$html.='<h3>Note comando</h3><p>'.h($cfg['note_comando']).'</p>';
+    $pdf->writeHTML($html,true,false,true,false,'');
+    $pdf->Output('Comando_PMA_'.$eventId.'.pdf',((($_GET['download']??'')==='1')?'D':'I'));
+    exit;
+}
 
 if ($type === 'paziente' && $id > 0) {
     $stP = $pdo->prepare("SELECT * FROM pma_pazienti WHERE id = ? AND event_id = ?");

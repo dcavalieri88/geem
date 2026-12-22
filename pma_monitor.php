@@ -3,22 +3,24 @@ require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/PmaFase0.php';
+require_once __DIR__ . '/classes/PmaFase1.php';
 User::requirePmaAccess();
 
 if (!isset($_SESSION['user_id']) || !PmaFase0::canAggregate()) { http_response_code(403); exit('Accesso monitor PMA negato.'); }
 $eventId = isset($_SESSION['active_event_id']) ? (int)$_SESSION['active_event_id'] : 0;
 if ($eventId <= 0) { http_response_code(403); exit('Nessun evento PMA attivo.'); }
 $pdo = DB::pdo();
-try { PmaFase0::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database.'); }
+try { PmaFase1::ensureSchema($pdo); } catch (Throwable $e) { http_response_code(500); exit('Errore database.'); }
 $eventRow = PmaFase0::event($pdo,$eventId,false);
 if (!$eventRow) { unset($_SESSION['active_event_id'],$_SESSION['active_event_name'],$_SESSION['is_pma_active']); http_response_code(403); exit('Evento PMA non disponibile nel contesto corrente.'); }
 $eventName = $eventRow['nome'] ?? 'Monitor PMA';
 $showNames = PmaFase0::canSeeNamesOnMonitor();
+$pma1=PmaFase1::dashboard($pdo,$eventId);
 PmaFase0::auditRead('pma_read_monitor',$eventId,'nominativi='.($showNames?'1':'0'));
 $pazienti = [];
 try {
     // Solo colonne operative: nessun dettaglio clinico nel monitor.
-    $stmt = $pdo->prepare("SELECT codice_pma,codice_triage_attuale,stato_paziente,cognome,nome FROM pma_pazienti WHERE event_id = ? AND stato_paziente != 'CHIUSO'");
+    $stmt = $pdo->prepare("SELECT id,codice_pma,codice_triage_attuale,stato_paziente,cognome,nome,pma_queue_status,ora_ingresso,pma_queue_since FROM pma_pazienti WHERE event_id = ? AND stato_paziente != 'CHIUSO'");
     $stmt->execute([$eventId]);
     $pazienti = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {
@@ -60,7 +62,7 @@ foreach ($pazienti as $p) {
             'codice' => $p['codice_pma'],
             'triage' => $triage,
             'cognome' => $showNames ? ($p['cognome'] ?? '') : 'Paziente',
-            'nome' => $showNames ? ($p['nome'] ?? '') : ''
+            'nome' => $showNames ? ($p['nome'] ?? '') : '', 'coda'=>$p['pma_queue_status']??'', 'minuti'=>max(0,(int)floor((time()-strtotime($p['ora_ingresso']?:'now'))/60))
         ];
     }
 }
@@ -417,7 +419,7 @@ foreach ($pazienti as $p) {
                 </div>
             </div>
 
-            <div class="triage-pills-grid">
+            <section class="styled-header-card"><h2>Comando, capacità e code</h2><p>Stato: <?= htmlspecialchars($pma1['config']['stato_operativo'] ?? 'NON INIZIALIZZATO') ?> • Occupate <?= (int)$pma1['occupied'] ?>/<?= (int)$pma1['capacity'] ?> • Saturazione <?= $pma1['saturation']===null?'n.d.':htmlspecialchars($pma1['saturation']).'%' ?> • Oltre soglia <?= count($pma1['stuck']) ?></p><div class="triage-pills-grid"><?php foreach(['ATTESA_TRIAGE'=>'Attesa triage','ATTESA_VALUTAZIONE'=>'Attesa valutazione','IN_TRATTAMENTO'=>'In trattamento','ATTESA_RIVALUTAZIONE'=>'Rivalutazione','PRONTO_EVACUAZIONE'=>'Pronti evacuazione'] as $qk=>$ql): ?><div class="triage-pill" style="background:#334155"><?= htmlspecialchars($ql) ?><br><span style="font-size:1.6rem"><?= count($pma1['queues'][$qk]??[]) ?></span></div><?php endforeach; ?></div><p><?php foreach($pma1['areas'] as $a): ?><?= htmlspecialchars($a['nome']) ?>: <?= (int)$a['occupati'] ?>/<?= (int)$a['capacita'] ?> • <?php endforeach; ?></p></section><div class="triage-pills-grid">
                 <div class="triage-pill pill-p1">P1 Rossi: <?= $matrix['P1']['TOT'] ?></div>
                 <div class="triage-pill pill-p2">P2 Gialli: <?= $matrix['P2']['TOT'] ?></div>
                 <div class="triage-pill pill-p3">P3 Verdi: <?= $matrix['P3']['TOT'] ?></div>

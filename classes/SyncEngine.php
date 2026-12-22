@@ -6,6 +6,7 @@
 // come username e vengono rimappati localmente.
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/PmaFase1.php';
 require_once __DIR__ . '/OrganizationType.php';
 
 class SyncEngine
@@ -48,12 +49,18 @@ class SyncEngine
                 'natural' => [['codice_nucleo']]],
             'nucleo_componenti' => ['refs' => ['nucleo_id' => 'nuclei_familiari'],
                 'scope' => 'JOIN nuclei_familiari n ON n.id = t.nucleo_id AND n.comitato_id = ?'],
-            'pma_pazienti' => ['refs' => ['event_id' => 'events'],
-                'vol_refs' => ['medico_responsabile_id','medico_responsabile_volunteer_id','operatore_gate_id'],
+            'pma_config' => ['tenant' => true, 'refs' => ['event_id' => 'events'], 'vol_refs' => ['responsabile_volunteer_id','sostituto_volunteer_id'], 'exclude' => ['client_request_id'], 'natural' => [['event_id']]],
+            'pma_config_history' => ['tenant' => true, 'refs' => ['event_id' => 'events','config_id' => 'pma_config'], 'user_refs' => ['autore_user_id'], 'exclude' => ['client_request_id'], 'include_created_at' => true, 'append_only' => true],
+            'pma_aree' => ['tenant' => true, 'refs' => ['event_id' => 'events'], 'vol_refs' => ['responsabile_volunteer_id'], 'exclude' => ['client_request_id'], 'natural' => [['event_id','codice']]],
+            'pma_postazioni' => ['tenant' => true, 'refs' => ['event_id' => 'events','area_id' => 'pma_aree'], 'exclude' => ['client_request_id'], 'natural' => [['event_id','codice']]],
+            'pma_equipe' => ['tenant' => true, 'refs' => ['event_id' => 'events','area_id' => 'pma_aree'], 'vol_refs' => ['volunteer_id'], 'exclude' => ['client_request_id']],
+            'pma_pazienti' => ['refs' => ['event_id' => 'events','pma_area_id'=>'pma_aree','pma_postazione_id'=>'pma_postazioni'],
+                'vol_refs' => ['medico_responsabile_id','medico_responsabile_volunteer_id','operatore_gate_id','pma_assigned_volunteer_id'],
                 'user_refs' => ['chiuso_da_user_id','riaperta_da_user_id'],
                 'exclude' => ['client_request_id','version'],
                 'scope' => 'JOIN events e ON e.id = t.event_id AND e.comitato_id = ?',
                 'natural' => [['event_id','codice_pma'], ['event_id','codice_fiscale']]],
+            'pma_assegnazioni' => ['tenant' => true, 'refs' => ['event_id' => 'events','paziente_id'=>'pma_pazienti','area_id'=>'pma_aree','postazione_id'=>'pma_postazioni'], 'user_refs' => ['operatore_user_id'], 'exclude' => ['client_request_id','active_paziente_id','active_postazione_id'], 'include_created_at' => true],
             'pma_diario_clinico' => ['refs' => ['paziente_id' => 'pma_pazienti'], 'user_refs' => ['operatore_id'],
                 'exclude' => ['client_request_id'], 'include_created_at' => true,
                 'scope' => 'JOIN pma_pazienti p ON p.id = t.paziente_id JOIN events e ON e.id = p.event_id AND e.comitato_id = ?'],
@@ -374,6 +381,8 @@ class SyncEngine
     // ---------- SCHEMA SYNC ----------
     public function ensureSchema(): void
     {
+        PmaFase1::ensureSchema($this->pdo);
+        $this->loadColumns();
         foreach ($this->activeTables() as $table => $cfg) {
             if (isset($this->columns[$table]) && !$this->hasSyncUuid($table)) {
                 $this->pdo->exec("ALTER TABLE `$table` ADD COLUMN sync_uuid CHAR(36) NULL, ADD UNIQUE INDEX idx_sync_uuid (sync_uuid)");
@@ -521,7 +530,7 @@ class SyncEngine
     private function insertRow(string $table, array $values, string $uuid)
     {
         $cfg = $this->activeTables()[$table];
-        if ($this->app === 'geemt' && (!empty($cfg['tenant']) || $table === 'pma_pazienti') && isset($this->columns[$table]['comitato_id'])) {
+        if ($this->app === 'geemt' && (!empty($cfg['tenant']) || strpos($table,'pma_')===0) && isset($this->columns[$table]['comitato_id'])) {
             $values['comitato_id'] = $this->tenantId;
         }
         if ($this->hasSyncUuid($table)) $values['sync_uuid'] = $uuid;

@@ -3,6 +3,7 @@ require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/PmaFase0.php';
+require_once __DIR__ . '/classes/PmaFase1.php';
 User::requirePmaAccess();
 
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
@@ -34,7 +35,7 @@ if (empty($_SESSION['csrf_token'])) {
 }
 $csrfToken = $_SESSION['csrf_token'];
 
-try { PmaFase0::ensureSchema($pdo); } catch (Throwable $e) { error_log('PMA Fase0 schema: '.$e->getMessage()); http_response_code(500); exit('Errore database PMA: nessuna lettura o scrittura eseguita.'); }
+try { PmaFase1::ensureSchema($pdo); } catch (Throwable $e) { error_log('PMA Fase0 schema: '.$e->getMessage()); http_response_code(500); exit('Errore database PMA: nessuna lettura o scrittura eseguita.'); }
 $eventRow = PmaFase0::event($pdo, $eventId, false);
 if (!$eventRow) {
     unset($_SESSION['active_event_id'], $_SESSION['active_event_name'], $_SESSION['is_pma_active']);
@@ -52,6 +53,7 @@ try {
         if (strpos($spec, 'medico') !== false || strpos($spec, 'infermier') !== false) $infermieriList[] = $v;
     }
 } catch (Throwable $ex) { $volList = []; }
+$eventVolunteers=[]; try{$eventVolunteers=PmaFase1::eventVolunteers($pdo,$eventId);}catch(Throwable $ex){}
 $squadreList = [];
 try {
     $stmtSq = $pdo->prepare("SELECT id, nome_squadra, tipo_squadra, codice_squadra FROM event_squads WHERE event_id = ? ORDER BY nome_squadra");
@@ -69,7 +71,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $postAction = $_POST['action'] ?? '';
         $requestId = PmaFase0::validRequestId($_POST['client_request_id'] ?? '');
         try {
-            if ($postAction === 'accettazione_gate') {
+            if (strpos($postAction,'pma1_')===0) {
+                include __DIR__ . '/pma_fase1_actions.php';
+            } elseif ($postAction === 'accettazione_gate') {
                 if (!PmaFase0::canGate()) throw new RuntimeException('Accesso negato al gate PMA.');
                 $gateClinician = PmaFase0::clinicianById($volList, (int)($_POST['operatore_gate_id'] ?? 0));
                 if (!$gateClinician) throw new RuntimeException('Operatore di gate non assegnato a questo evento.');
@@ -135,7 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("INSERT INTO pma_diario_clinico (paziente_id,codice_triage_momento,note_evoluzione,operatore_id,operatore_nome,operatore_ruolo,recorded_at) VALUES (?,?,?,?,?,?,NOW())")
                     ->execute([$pazienteId,$triage,'Ingresso al Gate PMA e primo triage. Stato operativo iniziale: '.$statoOperativo.'. Operatore gate: '.trim($gateClinician['cognome'].' '.$gateClinician['nome']),$userId,$userName,$userRole]);
                 $pdo->commit();
-                User::audit('pma_gate_create','pma_paziente',$pazienteId,'codice='.$codicePma.' triage='.$triage);
+                if(!empty($_POST['postazione_id'])){PmaFase1::assignPatient($pdo,$pazienteId,$eventId,(int)$_POST['postazione_id'],'Gate',isset($_POST['override_capacity']),$requestId);} $pdo->prepare("UPDATE pma_pazienti SET pma_queue_status=?,pma_queue_since=NOW() WHERE id=?")->execute([($statoOperativo==='PRONTO_USCITA'?'PRONTO_EVACUAZIONE':($statoOperativo==='IN_ATTESA'?'ATTESA_VALUTAZIONE':'IN_TRATTAMENTO')),$pazienteId]); User::audit('pma_gate_create','pma_paziente',$pazienteId,'codice='.$codicePma.' triage='.$triage);
                 $message = 'Paziente registrato con codice '.$codicePma;
             } elseif (in_array($postAction, ['aggiorna_anagrafica_clinica','aggiorna_stato_e_triage','registra_diario','prescrivi_farmaco','somministra_terapia','correggi_somministrazione','annulla_prescrizione','chiudi_scheda_paziente','riapri_scheda_paziente','correggi_identita','aggiungi_addendum'], true)) {
                 $pazId = (int)($_POST['paziente_id'] ?? 0);
@@ -185,7 +189,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ->execute([$triageNuovo,$nuovoStato,$pazId,$eventId]);
                     $pdo->prepare("INSERT INTO pma_diario_clinico (paziente_id,codice_triage_momento,note_evoluzione,operatore_id,operatore_nome,operatore_ruolo,client_request_id,recorded_at) VALUES (?,?,?,?,?,?,?,NOW())")
                         ->execute([$pazId,$triageNuovo,'Aggiornamento stato e triage: '.$locked['codice_triage_attuale'].'/'.$locked['stato_paziente'].' -> '.$triageNuovo.'/'.$nuovoStato.' - Motivazione: '.$motivazione,$userId,$userName,$userRole,$requestId]);
-                    $pdo->commit(); User::audit('pma_state_update','pma_paziente',$pazId,'triage='.$triageNuovo.' stato='.$nuovoStato);
+                    $pdo->prepare("UPDATE pma_pazienti SET pma_queue_status=?,pma_queue_since=NOW(),pma_ready_evacuation_at=CASE WHEN ?='PRONTO_USCITA' THEN NOW() ELSE NULL END WHERE id=? AND event_id=?")->execute([($nuovoStato==='PRONTO_USCITA'?'PRONTO_EVACUAZIONE':($nuovoStato==='IN_ATTESA'?'ATTESA_VALUTAZIONE':'IN_TRATTAMENTO')),$nuovoStato,$pazId,$eventId]); $pdo->commit(); User::audit('pma_state_update','pma_paziente',$pazId,'triage='.$triageNuovo.' stato='.$nuovoStato);
                     $message = 'Stato operativo e codice di triage aggiornati.';
                 } elseif ($postAction === 'registra_diario') {
                     if (!PmaFase0::canClinicalWrite()) throw new RuntimeException('Accesso negato al diario clinico.');
@@ -216,7 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($triageNuovo==='P1') $sql .= ",stato_paziente='IN_VISITA'";
                     $sql .= " WHERE id=? AND event_id=?";
                     $pdo->prepare($sql)->execute([$triageNuovo,$pazId,$eventId]);
-                    $pdo->commit(); User::audit('pma_diary_create','pma_paziente',$pazId,'triage='.$triageNuovo);
+                    $pdo->prepare("UPDATE pma_pazienti SET pma_next_reassessment_at=DATE_ADD(NOW(),INTERVAL ? MINUTE),pma_queue_status=CASE WHEN pma_queue_status='ATTESA_RIVALUTAZIONE' THEN 'IN_TRATTAMENTO' ELSE pma_queue_status END WHERE id=? AND event_id=?")->execute([['P1'=>15,'P2'=>30,'P3'=>60,'P0'=>1440][$triageNuovo]??60,$pazId,$eventId]); $pdo->commit(); User::audit('pma_diary_create','pma_paziente',$pazId,'triage='.$triageNuovo);
                     $message = 'Rivalutazione clinica registrata.';
                 } elseif ($postAction === 'prescrivi_farmaco') {
                     if (!PmaFase0::canPrescribe()) throw new RuntimeException('Accesso negato alla prescrizione.');
@@ -336,7 +340,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // Il triage resta quello corrente (es. P0) finche' una rivalutazione lo cambia.
                     $pdo->prepare("UPDATE pma_pazienti SET stato_paziente='OSSERVAZIONE',esito_uscita=NULL,ospedale_destinazione=NULL,vettore_evacuazione=NULL,codice_assegnazione=NULL,codice_scheda_areu=NULL,codice_colore_missione=NULL,codice_colore_uscita=NULL,note_chiusura=NULL,ora_evacuazione=NULL,chiuso_at=NULL,chiuso_da_user_id=NULL,riaperta_at=NOW(),riaperta_da_user_id=?,riapertura_motivo=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=? AND stato_paziente='CHIUSO'")
                         ->execute([$userId,$motivo,$pazId,$eventId]);
-                    PmaFase0::addendum($pdo,$pazId,'RIAPERTURA',$motivo,['chiusura_precedente'=>$old],$requestId);
+                    $pdo->prepare("UPDATE pma_pazienti SET pma_queue_status='ATTESA_RIVALUTAZIONE',pma_queue_since=NOW(),pma_ready_evacuation_at=NULL WHERE id=? AND event_id=?")->execute([$pazId,$eventId]); PmaFase0::addendum($pdo,$pazId,'RIAPERTURA',$motivo,['chiusura_precedente'=>$old],$requestId);
                     $pdo->commit(); User::audit('pma_reopen','pma_paziente',$pazId,'');
                     $message='Scheda riaperta; chiusura precedente conservata nella storia.';
                 } elseif ($postAction === 'chiudi_scheda_paziente') {
@@ -365,7 +369,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $upd=$pdo->prepare("UPDATE pma_pazienti SET stato_paziente='CHIUSO',codice_triage_attuale=IF(?='DECEDUTO','P0',codice_triage_attuale),esito_uscita=?,ospedale_destinazione=?,vettore_evacuazione=?,codice_assegnazione=?,codice_scheda_areu=?,codice_colore_missione=?,codice_colore_uscita=?,note_chiusura=?,ora_evacuazione=NOW(),chiuso_at=NOW(),chiuso_da_user_id=?,version=version+1,updated_at=NOW() WHERE id=? AND event_id=? AND stato_paziente<>'CHIUSO'");
                     $upd->execute([$esito,$esito,$ospedale?:null,$vettore?:null,$codiceAssegnazione?:null,$codiceSchedaAreu?:null,$codiceColoreMissione?:null,$coloreUscita?:null,$noteChiusura?:null,$userId,$pazId,$eventId]);
                     if ($upd->rowCount()!==1) throw new RuntimeException('Chiusura concorrente rilevata.');
-                    PmaFase0::addendum($pdo,$pazId,'CHIUSURA',null,['esito'=>$esito,'ospedale'=>$ospedale?:null,'vettore'=>$vettore?:null,'codice_assegnazione'=>$codiceAssegnazione?:null,'codice_scheda_areu'=>$codiceSchedaAreu?:null,'codice_colore_missione'=>$codiceColoreMissione?:null,'codice_colore_uscita'=>$coloreUscita?:null,'note_chiusura'=>$noteChiusura?:null],$requestId);
+                    PmaFase1::releasePatient($pdo,$pazId,$eventId,'Chiusura scheda'); $pdo->prepare("UPDATE pma_pazienti SET pma_queue_status='CHIUSO',pma_queue_since=NOW() WHERE id=? AND event_id=?")->execute([$pazId,$eventId]); PmaFase0::addendum($pdo,$pazId,'CHIUSURA',null,['esito'=>$esito,'ospedale'=>$ospedale?:null,'vettore'=>$vettore?:null,'codice_assegnazione'=>$codiceAssegnazione?:null,'codice_scheda_areu'=>$codiceSchedaAreu?:null,'codice_colore_missione'=>$codiceColoreMissione?:null,'codice_colore_uscita'=>$coloreUscita?:null,'note_chiusura'=>$noteChiusura?:null],$requestId);
                     $pdo->commit(); User::audit('pma_close','pma_paziente',$pazId,'esito='.$esito);
                     $message='Scheda paziente chiusa con esito.';
                 }
@@ -413,6 +417,7 @@ try {
         http_response_code(403); exit('Dettaglio clinico PMA riservato a operatori e responsabili.');
     }
 } catch (Throwable $ex) { error_log('PMA lettura: '.$ex->getMessage()); }
+$pma1=['config'=>null,'areas'=>[],'positions'=>[],'team'=>[],'patients'=>[],'queues'=>[],'stuck'=>[],'occupied'=>0,'capacity'=>0,'saturation'=>null]; try{$pma1=PmaFase1::dashboard($pdo,$eventId);}catch(Throwable $ex){error_log('PMA Fase1 dashboard: '.$ex->getMessage());}
 $isClosed = ($selectedPaziente && $selectedPaziente['stato_paziente'] === 'CHIUSO');
 
 function formatStatoPaziente($stato) {
@@ -875,7 +880,7 @@ function formatStatoPaziente($stato) {
             </div>
             <div class="header-actions">
                 <a href="pma_monitor.php" target="_blank" class="btn" style="background:#0284c7;">Monitor</a>
-                <?php if ($canExport): ?><a href="pma_report_pdf.php?type=registro" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima Registro PDF</a> <a href="pma_report_pdf.php?type=registro&download=1" download data-no-loading class="btn btn-secondary">Scarica Registro PDF</a><?php endif; ?>
+                <?php if ($canExport): ?><a href="pma_report_pdf.php?type=registro" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima Registro PDF</a> <a href="pma_report_pdf.php?type=registro&download=1" download data-no-loading class="btn btn-secondary">Scarica Registro PDF</a> <a href="pma_report_pdf.php?type=comando" target="_blank" rel="noopener" data-no-loading class="btn btn-secondary">Anteprima Comando PDF</a> <a href="pma_report_pdf.php?type=comando&download=1" download data-no-loading class="btn btn-secondary">Scarica Comando PDF</a><?php endif; ?>
                 <?php if ($canCreate && !$isVolunteer): ?>
                     <button type="button" class="btn" onclick="openModal('gateModal')">+ Gate Inizio Triage</button>
                 <?php endif; ?>
@@ -893,6 +898,7 @@ function formatStatoPaziente($stato) {
         <?php if ($message): ?><div class="msg"><?= htmlspecialchars($message) ?></div><?php endif; ?>
         <?php if ($error): ?><div class="err"><?= htmlspecialchars($error) ?></div><?php endif; ?>
 
+        <?php include __DIR__ . '/pma_fase1_ui.php'; ?>
         <?php if (!$canClinicalRead): ?>
             <div class="card-panel"><h2>Vista aggregata PMA</h2><p>Il tuo profilo può vedere conteggi e monitor con soli codici paziente. Nominativi e scheda clinica sono riservati a operatori e responsabili.</p><p><a class="btn" href="pma_monitor.php">Apri monitor aggregato</a></p></div>
         <?php elseif (!$selectedPaziente): ?>
@@ -907,13 +913,12 @@ function formatStatoPaziente($stato) {
                                 <th>Codice</th>
                                 <th>Anagrafica</th>
                                 <th>Triage</th>
-                                <th>Stato</th>
-                                <th>Azione</th>
+                                <th>Stato / Coda</th><th>Area / Postazione</th><th>Tempo</th><th>Azione</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (empty($pazienti)): ?>
-                                <tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 25px;">Nessun paziente presente.</td></tr>
+                                <tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 25px;">Nessun paziente presente.</td></tr>
                             <?php else: ?>
                                 <?php foreach ($pazienti as $p): ?>
                                     <tr>
@@ -927,7 +932,7 @@ function formatStatoPaziente($stato) {
                                                 <span style="font-size:0.75rem; font-weight:600; color:#1d4ed8; background:#eff6ff; padding:3px 6px; border-radius:6px; display:inline-block;"><?= formatStatoPaziente($p['stato_paziente']) ?></span>
                                             <?php endif; ?>
                                         </td>
-                                        <td><a href="pma.php?id=<?= (int)$p['id'] ?>" class="btn btn-small" style="background:#0284c7;">Apri</a></td>
+                                        <td><?= htmlspecialchars($p['pma_queue_status'] ?? '') ?></td><td><?php $posLabel='-'; foreach($pma1['positions'] as $pp){if((int)($pp['paziente_id']??0)===(int)$p['id']){$posLabel=$pp['area_nome'].' / '.$pp['codice'];break;}} echo htmlspecialchars($posLabel); ?></td><td><?= max(0,(int)floor((time()-strtotime($p['ora_ingresso']?:'now'))/60)) ?> min</td><td><a href="pma.php?id=<?= (int)$p['id'] ?>" class="btn btn-small" style="background:#0284c7;">Apri</a></td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
@@ -948,6 +953,17 @@ function formatStatoPaziente($stato) {
                     <?php if ($canExport): ?><a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>" target="_blank" rel="noopener" data-no-loading class="btn btn-small btn-success">Anteprima Scheda PDF</a> <a href="pma_report_pdf.php?type=paziente&id=<?= (int)$selectedPaziente['id'] ?>&download=1" download data-no-loading class="btn btn-small btn-success">Scarica Scheda PDF</a><?php endif; ?>
                 </div>
 
+                <div class="pma1-risk" role="status"><span>Triage <?= htmlspecialchars($selectedPaziente['codice_triage_attuale']) ?></span><span>Allergie: <?= htmlspecialchars(trim((string)($selectedPaziente['allergie']??''))?:'NON REGISTRATE - verificare') ?></span><span>Contaminazione: <?= !empty($selectedPaziente['is_contaminato'])?(empty($selectedPaziente['is_decontaminato'])?'CONTAMINATO':'Decontaminato'):'No' ?></span><span>Coda: <?= htmlspecialchars($selectedPaziente['pma_queue_status']??'') ?></span><span>Postazione: <?php $pl='Non assegnata';foreach($pma1['positions'] as $pp){if((int)($pp['paziente_id']??0)===(int)$selectedPaziente['id']){$pl=$pp['area_nome'].' / '.$pp['codice'];break;}}echo htmlspecialchars($pl); ?></span></div>
+                <?php if(!$isClosed && $canModify): ?><div class="card-panel" style="margin-bottom:15px"><h3>Postazione, coda ed équipe</h3>
+                <form method="POST" class="form-grid"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>"><input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>"><input type="hidden" name="action" value="pma1_assign_patient"><input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
+                <label>Postazione<select class="form-control" name="postazione_id" required><?php foreach($pma1['positions'] as $pp): if($pp['stato']!=='LIBERA' && (int)($pp['paziente_id']??0)!==(int)$selectedPaziente['id'])continue; ?><option value="<?= (int)$pp['id'] ?>"><?= htmlspecialchars($pp['area_nome'].' / '.$pp['codice'].' ('.$pp['stato'].')') ?></option><?php endforeach; ?></select></label>
+                <label>Motivo spostamento<input class="form-control" name="motivo"></label><?php if($canClose): ?><label><input type="checkbox" name="override" value="1"> Override capacità/stato responsabile</label><?php endif; ?><button class="btn" type="submit">Assegna / sposta</button></form>
+                <form method="POST" class="form-grid" style="margin-top:10px"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>"><input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>"><input type="hidden" name="action" value="pma1_queue_save"><input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
+                <label>Coda<select class="form-control" name="queue_status"><?php foreach(['ATTESA_TRIAGE','ATTESA_VALUTAZIONE','IN_TRATTAMENTO','ATTESA_RIVALUTAZIONE','PRONTO_EVACUAZIONE'] as $q): ?><option <?= ($selectedPaziente['pma_queue_status']??'')===$q?'selected':'' ?>><?= $q ?></option><?php endforeach; ?></select></label>
+                <label>Prossima rivalutazione<input class="form-control" type="datetime-local" name="next_reassessment_at" value="<?= !empty($selectedPaziente['pma_next_reassessment_at'])?date('Y-m-d\TH:i',strtotime($selectedPaziente['pma_next_reassessment_at'])):'' ?>"></label>
+                <label>Operatore assegnato<select class="form-control" name="assigned_volunteer_id"><option value="">-- Nessuno --</option><?php foreach($eventVolunteers as $v): ?><option value="<?= (int)$v['id'] ?>" <?= (int)($selectedPaziente['pma_assigned_volunteer_id']??0)===(int)$v['id']?'selected':'' ?>><?= htmlspecialchars(trim(($v['cognome']??'').' '.($v['nome']??''))) ?></option><?php endforeach; ?></select></label>
+                <button class="btn" type="submit">Aggiorna coda</button></form>
+                <form method="POST" style="margin-top:10px"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>"><input type="hidden" name="client_request_id" value="<?= htmlspecialchars(PmaFase0::requestId()) ?>"><input type="hidden" name="action" value="pma1_release_patient"><input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>"><input class="form-control" name="motivo" placeholder="Motivo rilascio"><button class="btn btn-secondary" type="submit">Rilascia postazione</button></form></div><?php endif; ?>
                 <!-- MODULO UNIFICATO STATO OPERATIVO E TRIAGE -->
                 <?php if (!$isClosed && !$isVolunteer && $canModify): ?>
                     <form method="POST" style="background:#eff6ff; padding:15px; border-radius:12px; border:1px solid #bfdbfe; margin-bottom:15px;">
@@ -1492,6 +1508,7 @@ function formatStatoPaziente($stato) {
                     <label for="cCheck" style="margin:0; text-transform:none; color:var(--cri-red); font-weight:700;">Paziente Contaminato</label>
                 </div>
 
+                <div class="form-group"><label>Postazione iniziale (facoltativa)</label><select name="postazione_id" class="form-control"><option value="">-- Assegna dopo --</option><?php foreach($pma1['positions'] as $pp): if($pp['stato']!=='LIBERA')continue; ?><option value="<?= (int)$pp['id'] ?>"><?= htmlspecialchars($pp['area_nome'].' / '.$pp['codice']) ?></option><?php endforeach; ?></select></div>
                 <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:15px;"><input type="checkbox" name="conferma_duplicato" value="1"> Confermo che è un paziente diverso se il sistema segnala un possibile duplicato</label>
                 <div style="display:flex; gap:10px;">
                     <button type="submit" class="btn">Registra Paziente</button>
