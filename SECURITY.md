@@ -87,3 +87,6 @@ conflitti non vengono risolti automaticamente: restano nel registro
 ## Multi-organizzazione
 
 GEEM Hub supporta profili tenant separati per Croce Rossa (rosso/bianco), Protezione Civile (blu/giallo), ANPAS (arancione/bianco) e Misericordie (celeste/giallo) nello stesso database. Il modulo PMA è attivo per Croce Rossa, ANPAS e Misericordie e bloccato lato server per Protezione Civile. Nel form pubblico il richiedente sceglie username e password amministratore: la password è salvata solo come hash, non è recuperabile e diventa attiva solo dopo approvazione manuale del super admin; in caso di rifiuto o sospensione prima dell'attivazione l'hash viene eliminato. Nessuna email automatica viene inviata. Configura l'indirizzo di supporto della tua installazione prima dell'uso pubblico.
+## PWA e cache
+
+La PWA non usa cache per dati sensibili: navigazioni network-first con fallback offline generico, cache limitata ad asset statici pubblici versionati. Login, sessioni, API/PHP, POST, PDF/export e allegati non vengono mai salvati dal service worker.

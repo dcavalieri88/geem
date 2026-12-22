@@ -164,6 +164,15 @@ $title = 'Login';
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#b2040f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="GEEM Hub">
+  <link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
+  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa1">
+  <script defer src="assets/pwa/pwa.js?v=20261222pwa1" data-app-name="GEEM Hub"></script>
+
   <title><?= e($title) ?> • GEEM Hub</title>
   <link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
   <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261220multiorg1">

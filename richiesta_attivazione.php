@@ -31,6 +31,15 @@ $selectedType=OrganizationType::normalize($values['tipo_organizzazione']??null);
 function field($values,$name,$label,$required=false,$type='text',$attrs=''){ echo '<label>'.e($label).($required?' *':'').'<input type="'.e($type).'" name="'.e($name).'" value="'.e($values[$name]??'').'" '.($required?'required':'').' '.$attrs.'></label>'; }
 ?>
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#b2040f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="GEEM Hub">
+  <link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
+  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa1">
+  <script defer src="assets/pwa/pwa.js?v=20261222pwa1" data-app-name="GEEM Hub"></script>
+
 <title>Richiedi attivazione • GEEM Hub</title><link rel="stylesheet" href="assets/geem.css?v=20261220multiorg1"><link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
 <style>body{margin:0;background:#f5f5f7}.wrap{max-width:980px;margin:auto;padding:24px}.card{background:#fff;border-radius:16px;padding:28px;box-shadow:0 8px 30px rgba(0,0,0,.08)}h1{color:var(--org-primary);margin-top:0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{font-weight:700;display:block}input,select{width:100%;box-sizing:border-box;margin-top:6px;padding:11px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}.full{grid-column:1/-1}.paths{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}.path{border:2px solid #d2d2d7;border-radius:12px;padding:12px;cursor:pointer}.path input{width:auto}.path:has(input:checked){border-color:var(--path-color);box-shadow:inset 0 -5px var(--path-accent),0 0 0 3px rgba(0,0,0,.08)}.msg{padding:14px;border-radius:10px;margin:16px 0}.err{background:#fef2f2;color:#991b1b}.ok{background:#ecfdf5;color:#065f46}.hp{position:absolute;left:-10000px}.check{display:flex;gap:10px;align-items:flex-start;font-weight:600}.check input{width:auto;margin-top:4px}button{background:var(--org-primary);color:#fff;border:0;border-radius:10px;padding:14px 20px;font:inherit;font-weight:800;cursor:pointer;min-height:50px}@media(max-width:760px){.wrap{padding:12px}.card{padding:20px}.grid,.paths{grid-template-columns:1fr}.full{grid-column:auto}}</style></head>
 <body class="<?=e(OrganizationType::cssClass($selectedType))?>"><main class="wrap"><article class="card">

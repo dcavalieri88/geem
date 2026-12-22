@@ -24,7 +24,7 @@ function geem_security_headers(): void {
     header('Cross-Origin-Opener-Policy: same-origin');
     // Report-Only in questa fase: raccoglie violazioni senza bloccare
     // script e stili inline ancora presenti in molte pagine.
-    header("Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; img-src 'self' data: https:; connect-src 'self' https:; frame-src https:; media-src 'self' https: blob:; worker-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'");
+    header("Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; img-src 'self' data: https:; connect-src 'self' https:; frame-src https:; media-src 'self' https: blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'");
 }
 
 function geem_csrf_token(): string {

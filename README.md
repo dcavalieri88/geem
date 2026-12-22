@@ -197,3 +197,6 @@ fuori document root (oppure `GEEM_SYNC_TOKEN_FILE`), URL del peer in
 ## Multi-organizzazione
 
 GEEM Hub supporta profili tenant separati per Croce Rossa (rosso/bianco), Protezione Civile (blu/giallo), ANPAS (arancione/bianco) e Misericordie (celeste/giallo) nello stesso database. Il modulo PMA è attivo per Croce Rossa, ANPAS e Misericordie e bloccato lato server per Protezione Civile. Nel form pubblico il richiedente sceglie username e password amministratore: la password è salvata solo come hash, non è recuperabile e diventa attiva solo dopo approvazione manuale del super admin; in caso di rifiuto o sospensione prima dell'attivazione l'hash viene eliminato. Nessuna email automatica viene inviata. Configura l'indirizzo di supporto della tua installazione prima dell'uso pubblico.
+## PWA
+
+GEEM Hub è installabile come PWA separata. Il service worker mette in cache solo asset statici pubblici in allowlist e la pagina offline generica: non salva HTML autenticato, API, POST, export, allegati o dati operativi. Le icone PNG in `assets/pwa/` vanno distribuite con il pacchetto.
