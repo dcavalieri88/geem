@@ -9,6 +9,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/PmaFase1.php';
 require_once __DIR__ . '/PmaFase2.php';
 require_once __DIR__ . '/PmaFase3.php';
+require_once __DIR__ . '/PmaFase4.php';
 require_once __DIR__ . '/OrganizationType.php';
 
 class SyncEngine
@@ -100,6 +101,12 @@ class SyncEngine
             'pma_comunicazioni' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
             'pma_moduli_cartacei' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'vol_refs'=>['issued_to_volunteer_id'],'user_refs'=>['operatore_user_id','transcribed_by_user_id','verified_by_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
             'pma_trascrizioni_cartacee' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti','diario_id'=>'pma_diario_clinico'],'user_refs'=>['operatore_user_id','trascrittore_user_id','verificatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_braccialetti' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_braccialetti_scansioni' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_allegati' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'user_refs'=>['operatore_user_id'],'attachment'=>true,'attachment_kind'=>'pma','exclude'=>['client_request_id','nome_archivio'],'include_created_at'=>true,'append_only'=>true],
+            'pma_integrazioni_config' => ['tenant'=>true,'refs'=>['event_id'=>'events'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_export_log' => ['tenant'=>true,'refs'=>['event_id'=>'events','paziente_id'=>'pma_pazienti'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
+            'pma_import_log' => ['tenant'=>true,'refs'=>['event_id'=>'events'],'user_refs'=>['operatore_user_id'],'exclude'=>['client_request_id'],'include_created_at'=>true,'append_only'=>true],
             'articoli_seriali' => ['refs' => ['articolo_id' => 'articoli'],
                 'scope' => 'JOIN articoli a ON a.id = t.articolo_id AND a.comitato_id = ?',
                 'natural' => [['codice_barre_seriale'], ['articolo_id', 'numero_seriale']]],
@@ -161,7 +168,7 @@ class SyncEngine
         $this->tenantId = $tenantId;
         $this->privateDir = rtrim($privateDir, '/');
         if ($app === 'geemt' && $tenantId !== null) { try { OrganizationType::ensureSchema(); $st=$this->pdo->prepare('SELECT tipo_organizzazione FROM comitati WHERE id=?'); $st->execute([$tenantId]); $this->pmaAllowed=OrganizationType::pmaAllowed((string)($st->fetchColumn() ?: OrganizationType::CROCE_ROSSA)); } catch (Throwable $e) { $this->pmaAllowed=false; } }
-        try{PmaFase2::ensureSchema($this->pdo); PmaFase3::ensureSchema($this->pdo);}catch(Throwable $e){error_log('Sync schema Fase3: '.$e->getMessage());} $this->loadColumns();
+        try{PmaFase2::ensureSchema($this->pdo); PmaFase3::ensureSchema($this->pdo); PmaFase4::ensureSchema($this->pdo);}catch(Throwable $e){error_log('Sync schema Fase3: '.$e->getMessage());} $this->loadColumns();
         $this->loadUsers();
     }
 
@@ -341,9 +348,15 @@ class SyncEngine
         return hash('sha256', json_encode($canonical, JSON_UNESCAPED_UNICODE));
     }
 
-    private function attachmentDir(): string
+    private function attachmentDir(string $table = ''): string
     {
         $home = dirname($this->privateDir);
+        $cfg = self::tables()[$table] ?? [];
+        if (($cfg['attachment_kind'] ?? '') === 'pma') {
+            return $this->app === 'geemt'
+                ? $home . '/geemt-pma-allegati/comitato-' . $this->tenantId
+                : $home . '/geem-pma-allegati';
+        }
         if ($this->app === 'geemt') {
             return $home . '/geemt-rendicontazione-allegati/comitato-' . $this->tenantId;
         }
@@ -365,7 +378,7 @@ class SyncEngine
                     'hash' => self::hashOf($this->canonical($table, $row, true)),
                 ];
                 if (!empty($cfg['attachment']) && !empty($row['nome_archivio'])) {
-                    $path = $this->attachmentDir() . '/' . basename($row['nome_archivio']);
+                    $path = $this->attachmentDir($table) . '/' . basename($row['nome_archivio']);
                     if (is_file($path)) {
                         $entry['file_b64'] = base64_encode((string)file_get_contents($path));
                         $entry['file_sha256'] = hash_file('sha256', $path);
@@ -401,7 +414,7 @@ class SyncEngine
     // ---------- SCHEMA SYNC ----------
     public function ensureSchema(): void
     {
-        PmaFase1::ensureSchema($this->pdo); try{PmaFase2::ensureSchema($this->pdo); PmaFase3::ensureSchema($this->pdo);}catch(Throwable $e){error_log('Sync ensure Fase3: '.$e->getMessage());}
+        PmaFase1::ensureSchema($this->pdo); try{PmaFase2::ensureSchema($this->pdo); PmaFase3::ensureSchema($this->pdo); PmaFase4::ensureSchema($this->pdo);}catch(Throwable $e){error_log('Sync ensure Fase3: '.$e->getMessage());}
         $this->loadColumns();
         foreach ($this->activeTables() as $table => $cfg) {
             if (isset($this->columns[$table]) && !$this->hasSyncUuid($table)) {
@@ -589,7 +602,7 @@ class SyncEngine
         $this->uuidCache[$table][$id] = $uuid;
     }
 
-    private function writeAttachment(array $entry, array $values, bool $dry): ?string
+    private function writeAttachment(array $entry, array $values, bool $dry, string $table = ''): ?string
     {
         if (empty($entry['file_b64'])) return null;
         $data = base64_decode($entry['file_b64'], true);
@@ -600,7 +613,7 @@ class SyncEngine
         $ext = pathinfo((string)($values['nome_originale'] ?? 'file'), PATHINFO_EXTENSION);
         $name = 'sync-' . substr(hash('sha256', $entry['uuid']), 0, 24) . ($ext ? '.' . $ext : '');
         if (!$dry) {
-            $dir = $this->attachmentDir();
+            $dir = $this->attachmentDir($table);
             if (!is_dir($dir)) mkdir($dir, 0700, true);
             $path = $dir . '/' . $name;
             if (!is_file($path) || hash_file('sha256', $path) !== hash('sha256', $data)) {
@@ -813,7 +826,7 @@ class SyncEngine
                     continue;
                 }
                 if (!empty($cfg['attachment'])) {
-                    $name = $this->writeAttachment($entry, $values, $dry);
+                    $name = $this->writeAttachment($entry, $values, $dry, $table);
                     if ($name !== null) $values['nome_archivio'] = $name;
                     elseif (isset($this->columns[$table]['nome_archivio']) && !$this->columns[$table]['nome_archivio']['nullable']) {
                         $values['nome_archivio'] = 'sync-missing-' . substr(hash('sha256', $uuid), 0, 16);
@@ -862,7 +875,7 @@ class SyncEngine
                     continue;
                 }
                 if (!empty($cfg['attachment'])) {
-                    $name = $this->writeAttachment($entry, $values, $dry);
+                    $name = $this->writeAttachment($entry, $values, $dry, $table);
                     if ($name !== null) $values['nome_archivio'] = $name;
                 }
                 $this->updateRow($table, $local[$pk], $values, $uuid);
@@ -959,7 +972,7 @@ class SyncEngine
         try {
             $this->pdo->prepare("DELETE FROM `$table` WHERE `$pk` = ?")->execute([$id]);
             if (!empty($cfg['attachment']) && !empty($row['nome_archivio']) && !$dry) {
-                $path = $this->attachmentDir() . '/' . basename($row['nome_archivio']);
+                $path = $this->attachmentDir($table) . '/' . basename($row['nome_archivio']);
                 if (is_file($path)) unlink($path);
             }
             $stats['deleted']++;
@@ -1030,7 +1043,7 @@ class SyncEngine
                     if ($errors) throw new RuntimeException(implode('; ', $errors));
                     $cfg = $this->activeTables()[$table];
                     if (!empty($cfg['attachment'])) {
-                        $name = $this->writeAttachment($incoming, $values, false);
+                        $name = $this->writeAttachment($incoming, $values, false, $table);
                         if ($name !== null) $values['nome_archivio'] = $name;
                     }
                     $id = $this->idForUuid($table, $uuid);

@@ -8,3 +8,8 @@ Options -Indexes
 RewriteEngine On
 RewriteRule ^(config|database|tools)/ - [F,L]
 RewriteRule ^assets/image/comitati/.*\.(php|phtml|phar|cgi|pl|py|sh)$ - [F,L]
+
+# PMA API: pass Authorization Bearer header to PHP under Apache CGI/FastCGI.
+SetEnvIf Authorization "^(.*)$" HTTP_AUTHORIZATION=$1
+RewriteCond %{HTTP:Authorization} ^(.+)$
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]

@@ -1121,3 +1121,88 @@ CREATE TABLE IF NOT EXISTS pma_trascrizioni_cartacee (
                 INDEX idx_pma_trascr_hash (contenuto_hash),
                 INDEX idx_pma_trascr_stato (event_id, stato)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- PMA Fase 4: braccialetti QR, allegati clinici privati, export/import
+-- controllati e API read-only predisposta. Nessuna connessione esterna,
+-- webhook disattivati, import solo validazione. Token salvati solo come hash.
+CREATE TABLE IF NOT EXISTS pma_braccialetti (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            braccialetto_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            paziente_id INT NOT NULL, codice_pubblico VARCHAR(24) NOT NULL,
+            token_hash CHAR(64) NOT NULL, stato VARCHAR(20) NOT NULL DEFAULT 'ATTIVO',
+            motivo TEXT NULL, sostituisce_uuid CHAR(36) NULL, stampa_formato VARCHAR(30) NULL,
+            UNIQUE KEY uq_pma_brace_uuid (sync_uuid), UNIQUE KEY uq_pma_brace_request (client_request_id), INDEX idx_pma_brace_evento (event_id, recorded_at), INDEX idx_pma_brace_tenant (comitato_id, event_id), INDEX idx_pma_brace_token (token_hash), INDEX idx_pma_brace_uuid (braccialetto_uuid, id), INDEX idx_pma_brace_paziente (paziente_id, id), INDEX idx_pma_brace_codice (event_id, codice_pubblico)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_braccialetti_scansioni (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            braccialetto_uuid CHAR(36) NULL, paziente_id INT NULL,
+            codice_pubblico VARCHAR(24) NULL, metodo VARCHAR(20) NOT NULL,
+            esito VARCHAR(30) NOT NULL, conferma_triage VARCHAR(4) NULL,
+            conferma_area VARCHAR(120) NULL, note TEXT NULL,
+            UNIQUE KEY uq_pma_brace_scan_uuid (sync_uuid), UNIQUE KEY uq_pma_brace_scan_request (client_request_id), INDEX idx_pma_brace_scan_evento (event_id, recorded_at), INDEX idx_pma_brace_scan_tenant (comitato_id, event_id), INDEX idx_pma_brace_scan_paziente (paziente_id, id), INDEX idx_pma_brace_scan_brace (braccialetto_uuid, id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_allegati (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            allegato_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            paziente_id INT NOT NULL, categoria VARCHAR(30) NOT NULL,
+            nome_originale VARCHAR(255) NOT NULL, nome_archivio VARCHAR(255) NOT NULL,
+            mime VARCHAR(100) NOT NULL, estensione VARCHAR(10) NOT NULL,
+            dimensione BIGINT UNSIGNED NOT NULL, sha256 CHAR(64) NOT NULL,
+            larghezza INT NULL, altezza INT NULL, clinical_at DATETIME NULL,
+            descrizione TEXT NULL, stato VARCHAR(20) NOT NULL DEFAULT 'ATTIVO',
+            motivo_archiviazione TEXT NULL,
+            UNIQUE KEY uq_pma_all_uuid (sync_uuid), UNIQUE KEY uq_pma_all_request (client_request_id), INDEX idx_pma_all_evento (event_id, recorded_at), INDEX idx_pma_all_tenant (comitato_id, event_id), INDEX idx_pma_all_uuid (allegato_uuid, id), INDEX idx_pma_all_paziente (paziente_id, id), INDEX idx_pma_all_hash (sha256)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Token API locali all'installazione: mai sincronizzati.
+CREATE TABLE IF NOT EXISTS pma_api_tokens (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            token_uuid CHAR(36) NOT NULL, comitato_id INT NULL, event_id INT NOT NULL,
+            etichetta VARCHAR(120) NOT NULL, token_hash CHAR(64) NOT NULL,
+            scopes_json TEXT NOT NULL, expires_at DATETIME NOT NULL,
+            revoked_at DATETIME NULL, revoked_by_user_id INT NULL, revoca_motivo TEXT NULL,
+            created_by_user_id INT NULL, created_by_nome VARCHAR(150) NULL,
+            last_used_at DATETIME NULL, rate_window_start DATETIME NULL, rate_count INT NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_pma_api_token_uuid (token_uuid), UNIQUE KEY uq_pma_api_token_hash (token_hash),
+            INDEX idx_pma_api_token_evento (event_id, expires_at), INDEX idx_pma_api_token_tenant (comitato_id, event_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_api_access_log (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            token_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NULL,
+            resource VARCHAR(60) NOT NULL, esito VARCHAR(30) NOT NULL,
+            ip_hash CHAR(64) NULL, user_agent VARCHAR(255) NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_pma_api_log_evento (event_id, created_at), INDEX idx_pma_api_log_token (token_uuid, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_integrazioni_config (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            config_uuid CHAR(36) NOT NULL, supersedes_uuid CHAR(36) NULL,
+            webhook_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            export_minimizzato_default TINYINT(1) NOT NULL DEFAULT 1,
+            api_enabled TINYINT(1) NOT NULL DEFAULT 1,
+            note TEXT NULL,
+            UNIQUE KEY uq_pma_int_cfg_uuid (sync_uuid), UNIQUE KEY uq_pma_int_cfg_request (client_request_id), INDEX idx_pma_int_cfg_evento (event_id, recorded_at), INDEX idx_pma_int_cfg_tenant (comitato_id, event_id), INDEX idx_pma_int_cfg_uuid (config_uuid, id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_export_log (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            export_uuid CHAR(36) NOT NULL, paziente_id INT NULL,
+            formato VARCHAR(20) NOT NULL, ambito VARCHAR(20) NOT NULL,
+            minimizzato TINYINT(1) NOT NULL DEFAULT 1, base_giuridica VARCHAR(40) NOT NULL,
+            finalita VARCHAR(500) NOT NULL, conteggi_json TEXT NULL, contenuto_sha256 CHAR(64) NULL,
+            UNIQUE KEY uq_pma_exp_log_uuid (sync_uuid), UNIQUE KEY uq_pma_exp_log_request (client_request_id), INDEX idx_pma_exp_log_evento (event_id, recorded_at), INDEX idx_pma_exp_log_tenant (comitato_id, event_id), INDEX idx_pma_exp_log_uuid (export_uuid, id), INDEX idx_pma_exp_log_paziente (paziente_id, id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pma_import_log (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sync_uuid CHAR(36) NULL, comitato_id INT NULL, event_id INT NOT NULL, operatore_user_id INT NULL, operatore_nome VARCHAR(150) NULL, operatore_ruolo VARCHAR(50) NULL, client_request_id CHAR(36) NULL, recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            import_uuid CHAR(36) NOT NULL, formato VARCHAR(20) NOT NULL,
+            nome_originale VARCHAR(255) NULL, contenuto_sha256 CHAR(64) NOT NULL,
+            esito VARCHAR(30) NOT NULL, conteggi_json TEXT NULL, errori_json TEXT NULL,
+            applicato TINYINT(1) NOT NULL DEFAULT 0, note TEXT NULL,
+            UNIQUE KEY uq_pma_imp_log_uuid (sync_uuid), UNIQUE KEY uq_pma_imp_log_request (client_request_id), INDEX idx_pma_imp_log_evento (event_id, recorded_at), INDEX idx_pma_imp_log_tenant (comitato_id, event_id), INDEX idx_pma_imp_log_uuid (import_uuid, id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -14,6 +14,7 @@ installazione e selezionare il Comitato su cui operare.
 - Censimento popolazione e strutture di accoglienza.
 - Posto Medico Avanzato (PMA), diario clinico e prescrizioni.
 - PMA Fase 3: evacuazioni append-only, handover SBAR/radio, logistica con ledger, registro comunicazioni, moduli cartacei numerati con QR non sensibile e trascrizione differita verificata. Nessuna cache browser di dati clinici: offline si usa il pacchetto cartaceo.
+- PMA Fase 4: braccialetto paziente con codice pubblico non sequenziale e QR con solo token opaco (hash in database, ristampa sostitutiva, scansione camera/manuale dopo login e conferma triage/area), allegati clinici privati fuori webroot con hash e archiviazione non cancellazione, export controllato FHIR R4/CSV/XML/PDF con minimizzazione e audit, import solo validazione e API read-only con token scoped evento/tenant, scadenza, revoca, rate limit e audit. Integrazioni solo predisposte: nessuna connessione a ospedali, AREU o Gaia, webhook disattivati e nessun invio automatico.
 - Rendicontazione ordinaria ed eventi, donazioni, budget, allegati privati,
   grafici ed esportazioni CSV/PDF.
 - Identita Comitato: loghi caricati dall'admin locale, intestazione fiscale e
@@ -52,7 +53,9 @@ installazione e selezionare il Comitato su cui operare.
   contiene chiave TOTP e `upload-quarantine`; altrimenti la quarantena usa
   `geem-hub-upload-quarantine` tre livelli sopra la cartella applicativa.
   Gli allegati usano `geemt-rendicontazione-allegati` tre livelli sopra la
-  cartella applicativa. Verificare permessi `0700` e che nessuna cartella
+  cartella applicativa. Gli allegati clinici PMA usano
+  `geemt-pma-allegati/comitato-{id}` fuori webroot, con nome casuale e hash
+  SHA-256 riverificato a ogni anteprima/download. Verificare permessi `0700` e che nessuna cartella
   privata sia raggiungibile via web.
 
 ## Installazione

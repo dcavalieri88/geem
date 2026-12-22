@@ -90,3 +90,26 @@ GEEM Hub supporta profili tenant separati per Croce Rossa (rosso/bianco), Protez
 ## PWA e cache
 
 La PWA non usa cache per dati sensibili: navigazioni network-first con fallback offline generico, cache limitata ad asset statici pubblici versionati. Login, sessioni, API/PHP, POST, PDF/export e allegati non vengono mai salvati dal service worker.
+
+## PMA Fase 4: braccialetti, allegati e integrazioni predisposte
+
+- Il QR braccialetto contiene solo un token opaco nel fragment URL; in
+  database resta solo l'hash SHA-256. Codice pubblico non sequenziale e
+  senza dati clinici o identita. Apertura scheda solo dopo login, ruolo
+  clinico, tenant/evento corretti e conferma visiva codice/triage/area.
+  Ristampa sostitutiva: il nuovo token revoca il precedente.
+- Allegati PMA fuori webroot (`geemt-pma-allegati/comitato-{id}`), upload
+  con quarantena, magic bytes/MIME, immagini ricodificate senza EXIF, PDF
+  attivi rifiutati, hash SHA-256, quote, viewer negato e archiviazione
+  append-only senza cancellazione. Download archiviati solo responsabile.
+- Export FHIR R4/CSV/XML/PDF richiede finalita e base giuridica/operativa,
+  supporta minimizzazione ed e registrato con hash contenuto. Import
+  FHIR/CSV/XML solo validazione locale: nessuna scrittura clinica senza
+  accordo formale e mapping approvato.
+- API PMA solo GET read-only con Bearer token scoped per evento/tenant,
+  scope separati aggregato/pazienti/clinico/FHIR, scadenza, revoca, rate
+  limit e audit con IP hashato. Token API e log accessi sono locali e non
+  vengono sincronizzati. Webhook sempre disattivati in questa fase.
+- Nessuna connessione esterna, credenziale o invio automatico verso
+  ospedali, AREU o Gaia e incluso. Qualsiasi integrazione reale richiede
+  autorizzazione, accordo formale, base giuridica e mapping approvato.

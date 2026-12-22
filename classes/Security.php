@@ -20,7 +20,7 @@ function geem_security_headers(): void {
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: same-origin');
     header('X-Frame-Options: SAMEORIGIN');
-    header('Permissions-Policy: camera=(), microphone=(), geolocation=(self)');
+    header('Permissions-Policy: camera=(self), microphone=(), geolocation=(self)');
     header('Cross-Origin-Opener-Policy: same-origin');
     // Report-Only in questa fase: raccoglie violazioni senza bloccare
     // script e stili inline ancora presenti in molte pagine.
