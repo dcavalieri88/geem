@@ -363,3 +363,86 @@ body.light-theme .tag-p3{color:#166534!important}
   html body :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline-color:CanvasText!important;box-shadow:none!important}
   .btn,.badge,.triage-card-count,.bar i{forced-color-adjust:none;border:1px solid CanvasText}
 }
+
+
+/* Fix 2026-12-22 sera: parole intere su una fila.
+   Badge, chip, pulsanti ed etichette brevi non si spezzano mai e non
+   diventano cerchi/ovali stretti. Il testo descrittivo va a capo solo
+   tra parole intere. */
+.badge,.badge-triage,.badge-disponibile,.badge-nondisponibile,
+body .pma2-badge,body .pma3-flag,.chip,.tag,.pill,.status-badge,
+[class*="badge-"],[class*="-badge"],[class*="chip-"],[class*="-chip"]{
+  display:inline-flex!important;align-items:center;justify-content:center;gap:6px;
+  width:auto!important;max-width:100%;min-width:max-content;height:auto!important;min-height:28px;
+  padding:5px 12px!important;border-radius:999px;
+  white-space:nowrap!important;word-break:normal!important;overflow-wrap:normal!important;hyphens:none!important;
+  flex:0 0 auto;line-height:1.25;text-align:center;
+}
+.btn,.btn-small,button,input[type="submit"],input[type="button"],.table-action-control,
+.pma-tab-btn,body .pma2-nav button,body .pma3-nav button,.nav-links :is(a,button),.nav-logout{
+  white-space:nowrap!important;word-break:normal!important;overflow-wrap:normal!important;hyphens:none!important;
+}
+.btn,.btn-small{width:auto;max-width:100%}
+p,li,td,th,label,dd,dt{word-break:normal!important;overflow-wrap:break-word;hyphens:none!important}
+body .pma4-code,body .pma3-code{overflow-wrap:break-word!important;word-break:normal!important}
+.table-responsive,.card-panel{max-width:100%}
+.table-responsive{overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+/* Lista Eventi: su telefono e tablet verticale niente tabella larga.
+   Ogni evento e una card con righe etichettate e azioni intere. */
+@media (max-width:900px){
+  .card-panel:has(> .eventi-table){padding:12px!important;overflow:visible!important}
+  .eventi-table,.eventi-table tbody,.eventi-table tr,.eventi-table td{
+    display:block;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;
+  }
+  .eventi-table thead{display:none!important}
+  .eventi-table tr{
+    border:1px solid var(--ds-border);border-left:7px solid var(--ds-primary);
+    border-radius:15px;background:#fff;margin:0 0 12px;padding:10px 12px;
+    box-shadow:var(--ds-shadow-soft);
+  }
+  .eventi-table td{
+    display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;align-items:center;
+    border:0!important;padding:7px 2px!important;white-space:normal!important;
+    font-size:.95rem;line-height:1.35;
+  }
+  .eventi-table td::before{
+    font-size:.72rem;font-weight:900;letter-spacing:.05em;text-transform:uppercase;color:var(--ds-muted);
+    white-space:nowrap;
+  }
+  .eventi-table td:nth-child(1)::before{content:"ID"}
+  .eventi-table td:nth-child(2)::before{content:"Nome evento"}
+  .eventi-table td:nth-child(3)::before{content:"Tipologia"}
+  .eventi-table td:nth-child(4)::before{content:"Finestra"}
+  .eventi-table td:nth-child(5)::before{content:"Stato"}
+  .eventi-table td:nth-child(6)::before{content:"PMA"}
+  .eventi-table td:nth-child(7)::before{content:"Censimento"}
+  .eventi-table td:nth-child(2) strong{overflow-wrap:break-word}
+  .eventi-table td:nth-child(2) span{display:block;margin:2px 0 0!important}
+  .eventi-table td:nth-child(4) div{white-space:nowrap}
+  .eventi-table td .badge{justify-self:start}
+  .eventi-table td:nth-child(8){display:block;padding-top:10px!important}
+  .eventi-table td:nth-child(8)::before{content:"";display:none}
+  .eventi-table td:nth-child(8)>div{
+    display:grid!important;grid-template-columns:1fr;gap:8px!important;width:100%;
+  }
+  .eventi-table td:nth-child(8)>div>div{display:none!important}
+  .eventi-table td:nth-child(8) :is(a,button,select,form){width:100%!important;max-width:100%!important;box-sizing:border-box}
+  .eventi-table td:nth-child(8) :is(a,button,select){
+    min-height:48px!important;height:auto!important;padding:10px 14px!important;
+    font-size:.98rem!important;border-radius:11px!important;
+  }
+  .eventi-table td[colspan]{display:block;text-align:center}
+  .eventi-table td[colspan]::before{content:""}
+  .action-bar>div{display:flex;flex-wrap:wrap;gap:8px;width:100%}
+  .action-bar .btn{flex:1 1 auto;min-height:48px}
+}
+@media (max-width:430px){
+  .eventi-table td{grid-template-columns:92px minmax(0,1fr);gap:8px}
+  .eventi-table td .badge{font-size:.74rem!important;padding-inline:10px!important}
+}
+@media (max-width:360px){
+  .eventi-table td{grid-template-columns:84px minmax(0,1fr)}
+  .eventi-table td:nth-child(4){font-size:.88rem}
+}
+.org-type-badge{min-width:0!important}

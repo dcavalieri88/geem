@@ -402,7 +402,7 @@ foreach ($pazienti as $p) {
         });
     </script>
 <link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
-<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica2">
+<link rel="stylesheet" href="assets/design-system.css?v=20261222grafica3">
 </head>
 <body class="<?= htmlspecialchars(Tenant::themeClass()) ?>">
 

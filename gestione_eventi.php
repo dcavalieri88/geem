@@ -416,7 +416,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
         <?php Listing::form('gestione_eventi.php', 'Nome, descrizione, tipologia o stato', $listingValues, $listingFilters, $listingPerPage, $showArchived ? ['archiviati' => 1] : []); ?>
 
         <div class="card-panel">
-            <table class="table-custom">
+            <table class="table-custom eventi-table">
                 <thead>
                     <tr>
                         <th>ID</th>
