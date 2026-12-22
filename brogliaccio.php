@@ -1,9 +1,8 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
+require_once __DIR__ . '/classes/Brogliaccio.php';
 require_once __DIR__ . '/classes/Tenant.php';
 
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
@@ -11,70 +10,56 @@ if (!isset($_SESSION['user_id']) || !isset($_SESSION['active_event_id'])) {
     exit;
 }
 
-$activeTenantId = Tenant::getCurrentId() ?? 1;
-$activeTenantName = Tenant::getCurrentName();
-
 $pdo = DB::pdo();
+Brogliaccio::ensureSchema($pdo);
 $eventId = (int)$_SESSION['active_event_id'];
-$eventName = $_SESSION['active_event_name'] ?? 'Evento Operativo';
+$activeTenantId = Tenant::getCurrentId();
+if ($activeTenantId === null) { header('Location: dashboard.php'); exit; }
+$event = Brogliaccio::event($pdo, $eventId, $activeTenantId);
+if (!$event) {
+    unset($_SESSION['active_event_id'], $_SESSION['active_event_name']);
+    header('Location: dashboard.php');
+    exit;
+}
+$eventName = (string)$event['nome'];
+$_SESSION['active_event_name'] = $eventName;
 $message = '';
-
+$messageIsError = false;
 $isVolunteer = User::isVolunteer();
-
+$canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
+$search = trim((string)($_GET['q'] ?? ''));
 $isExportPdf = isset($_GET['export']) && $_GET['export'] === 'pdf';
-if ($isExportPdf) { User::audit('brogliaccio_export_pdf', 'brogliaccio', $_GET['event_id'] ?? null); }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if ($isVolunteer) {
-        $message = "Errore: Accesso negato, profilo in sola lettura.";
-    } elseif (!User::canCreate('brogliaccio')) {
-        $message = "Errore: Non disponi dei permessi per scrivere nel brogliaccio.";
+    if (!$canWriteBrogliaccio) {
+        $message = 'Errore: accesso negato, profilo in sola lettura o senza permessi di scrittura.';
+        $messageIsError = true;
     } else {
-        $data_evento = $_POST['data_evento'] ?? date('Y-m-d H:i:s');
-        $luogo = trim($_POST['luogo'] ?? '');
-        $descrizione = trim($_POST['descrizione'] ?? '');
-        $note = trim($_POST['note'] ?? '');
-        $volunteer_id = (int)($_POST['volunteer_id'] ?? 0);
-
-        $isValid = false;
-        if ($volunteer_id > 0 && $descrizione !== '') {
-            $chk = $pdo->prepare("
-                SELECT v.id FROM event_volunteers ev 
-                JOIN volunteers v ON ev.volunteer_id = v.id 
-                WHERE ev.event_id = ? AND v.id = ? AND v.specializzazione = 'SEGRETERIA'
-            ");
-            $chk->execute([$eventId, $volunteer_id]);
-            if ($chk->fetch()) {
-                $isValid = true;
-            }
-
-            if ($isValid) {
-                $stmt = $pdo->prepare("
-                    INSERT INTO brogliaccio (event_id, data_evento, luogo, referente_id, descrizione, note, comitato_id) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                ");
-                $stmt->execute([$eventId, $data_evento, $luogo, $volunteer_id, $descrizione, $note, $activeTenantId]);
-                $message = "Nota registrata con successo nel brogliaccio.";
-            } else {
-                $message = "Errore: L'operatore selezionato non è valido o non possiede la qualifica di segreteria per questo evento.";
-            }
+        $input = Brogliaccio::validateInput($_POST);
+        $volunteerId = (int)($_POST['volunteer_id'] ?? 0);
+        $author = Brogliaccio::currentAuthor($pdo, (int)$_SESSION['user_id'], $activeTenantId);
+        $secretary = $volunteerId > 0 ? Brogliaccio::secretary($pdo, $eventId, $volunteerId, $activeTenantId) : null;
+        if (isset($input['error'])) {
+            $message = $input['error']; $messageIsError = true;
+        } elseif (!$author) {
+            $message = 'Errore: utente non attivo o non appartenente a questa organizzazione.'; $messageIsError = true;
+        } elseif (!$secretary) {
+            $message = "Errore: l'operatore selezionato non è valido, è archiviato o non possiede la qualifica di segreteria per questo evento."; $messageIsError = true;
         } else {
-            $message = "L'operatore di segreteria e la descrizione dell'attività sono obbligatori.";
+            try {
+                $newId = Brogliaccio::insert($pdo, $eventId, $activeTenantId, $volunteerId, $author, $input);
+                User::audit('brogliaccio_create', 'brogliaccio', $newId, 'event_id=' . $eventId);
+                $message = 'Nota registrata con successo nel brogliaccio.';
+            } catch (Throwable $e) {
+                error_log('Brogliaccio insert failed: ' . $e->getMessage());
+                $message = 'Errore: registrazione non riuscita. Riprovare o contattare l\'amministratore.'; $messageIsError = true;
+            }
         }
     }
 }
 
-$logs_stmt = $pdo->prepare("
-    SELECT b.*, e.nome as event_nome, v.nome, v.cognome 
-    FROM brogliaccio b 
-    LEFT JOIN events e ON b.event_id = e.id 
-    LEFT JOIN volunteers v ON b.referente_id = v.id 
-    WHERE b.event_id = ?
-    ORDER BY b.data_evento DESC
-");
-$logs_stmt->execute([$eventId]);
-$logs = $logs_stmt->fetchAll(PDO::FETCH_ASSOC);
-
+$logs = Brogliaccio::entries($pdo, $eventId, $activeTenantId, $isExportPdf ? '' : $search);
+if ($isExportPdf) { User::audit('brogliaccio_export_pdf', 'brogliaccio', $eventId); }
 if ($isExportPdf) {
     if (ob_get_length()) {
         @ob_end_clean();
@@ -106,7 +91,7 @@ if ($isExportPdf) {
         foreach ($logs as $log) {
             $dataOra = date('d/m/Y H:i', strtotime($log['data_evento']));
             $luogotxt = htmlspecialchars($log['luogo'] ?: '—');
-            $operatore = htmlspecialchars(($log['cognome'] ?? '') . ' ' . ($log['nome'] ?? ''));
+            $operatore = htmlspecialchars(Brogliaccio::operatorLabel($log));
             $descrizione = nl2br(htmlspecialchars($log['descrizione']));
             $noteVal = nl2br(htmlspecialchars($log['note'] ?: '—'));
 
@@ -127,17 +112,7 @@ if ($isExportPdf) {
     exit;
 }
 
-$sec_stmt = $pdo->prepare("
-    SELECT v.id as volunteer_id, v.nome, v.cognome 
-    FROM event_volunteers ev 
-    JOIN volunteers v ON ev.volunteer_id = v.id 
-    WHERE ev.event_id = ? AND v.specializzazione = 'SEGRETERIA'
-    ORDER BY v.cognome, v.nome
-");
-$sec_stmt->execute([$eventId]);
-$event_secretaries = $sec_stmt->fetchAll(PDO::FETCH_ASSOC);
-
-$canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
+$event_secretaries = Brogliaccio::secretaries($pdo, $eventId, $activeTenantId);
 ?>
 <!DOCTYPE html>
 <html lang="it">
@@ -148,8 +123,8 @@ $canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
         :root {
-            --geem-red: #E30613;
-            --geem-dark: #b2040f;
+            --cri-red: #E30613;
+            --cri-dark: #b2040f;
             --bg-base: #f5f5f7;
             --card-bg: #ffffff;
             --text-main: #1d1d1f;
@@ -172,7 +147,7 @@ $canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
             padding: 30px; 
             border-radius: 16px; 
             box-shadow: 0 4px 20px rgba(0,0,0,0.03); 
-            border-left: 6px solid var(--geem-red); 
+            border-left: 6px solid var(--cri-red); 
             margin-bottom: 25px; 
             display: flex;
             justify-content: space-between;
@@ -182,7 +157,7 @@ $canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
         }
 
         .page-header-box h1 { 
-            color: var(--geem-red); 
+            color: var(--cri-red); 
             font-size: 1.75rem; 
             font-weight: 700;
             letter-spacing: -0.5px;
@@ -211,7 +186,7 @@ $canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
         
         .error-msg { background: #fef2f2; color: #991b1b; padding: 14px 18px; border-radius: 10px; margin-bottom: 25px; border: 1px solid #fecaca; font-weight: 500; }
         
-        .form-box { background: var(--card-bg); padding: 30px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.03); border: 1px solid var(--border-color); border-left: 6px solid var(--geem-red); }
+        .form-box { background: var(--card-bg); padding: 30px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.03); border: 1px solid var(--border-color); border-left: 6px solid var(--cri-red); }
         .form-box h3 { font-size: 1.2rem; font-weight: 600; margin-bottom: 20px; color: var(--text-main); }
         .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-bottom: 20px; }
         
@@ -219,7 +194,7 @@ $canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
         
         textarea.form-control { resize: vertical; height: 90px; }
         
-        .btn { background: var(--geem-red); color: white; border: 0; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.9rem; transition: background 0.2s; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+        .btn { background: var(--cri-red); color: white; border: 0; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.9rem; transition: background 0.2s; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
         
         
         
@@ -243,11 +218,17 @@ $canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
             <p style="font-size: 0.85rem; color: var(--text-muted); font-style: italic; margin-bottom: 20px;">Profilo in sola lettura.</p>
         <?php endif; ?>
 
-        <?php if ($message !== '' && strpos($message, 'Errore') === false && strpos($message, 'obbligatori') === false): ?>
+        <?php if ($message !== '' && !$messageIsError): ?>
             <div class="msg"><?= htmlspecialchars($message) ?></div>
         <?php elseif ($message !== ''): ?>
             <div class="error-msg"><?= htmlspecialchars($message) ?></div>
         <?php endif; ?>
+
+        <form method="GET" class="card-panel" role="search" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+            <div style="flex:1 1 260px;"><label for="brogliaccio-search">Cerca nel brogliaccio</label><input id="brogliaccio-search" type="search" name="q" class="form-control" value="<?= htmlspecialchars($search) ?>" placeholder="Luogo, descrizione, note o operatore"></div>
+            <button type="submit" class="btn">Cerca</button>
+            <?php if ($search !== ''): ?><a href="brogliaccio.php" class="btn">Mostra tutto</a><?php endif; ?>
+        </form>
 
         <div class="card-panel">
             <table class="table-custom">
@@ -262,13 +243,13 @@ $canWriteBrogliaccio = !$isVolunteer && User::canCreate('brogliaccio');
                 </thead>
                 <tbody>
                     <?php if (empty($logs)): ?>
-                        <tr><td colspan="5" class="u-empty-state">Nessuna attività registrata nel brogliaccio di questo evento.</td></tr>
+                        <tr><td colspan="5" class="u-empty-state"><?= $search !== '' ? 'Nessuna attività corrisponde alla ricerca.' : 'Nessuna attività registrata nel brogliaccio di questo evento.' ?></td></tr>
                     <?php else: ?>
                         <?php foreach ($logs as $log): ?>
                         <tr>
                             <td><strong><?= htmlspecialchars(date('d/m/Y H:i', strtotime($log['data_evento']))) ?></strong></td>
                             <td><?= htmlspecialchars($log['luogo']) ?></td>
-                            <td><?= htmlspecialchars(($log['cognome'] ?? '') . ' ' . ($log['nome'] ?? '')) ?></td>
+                            <td><?= htmlspecialchars(Brogliaccio::operatorLabel($log)) ?></td>
                             <td style="white-space: normal;"><?= nl2br(htmlspecialchars($log['descrizione'])) ?></td>
                             <td style="white-space: normal;"><small><?= nl2br(htmlspecialchars($log['note'])) ?></small></td>
                         </tr>

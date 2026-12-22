@@ -346,8 +346,12 @@ CREATE TABLE IF NOT EXISTS brogliaccio (
   descrizione TEXT NULL,
   note TEXT NULL,
   comitato_id INT NULL,
+  created_by_user_id INT NULL,
+  created_by_username VARCHAR(100) NULL,
+  created_by_name VARCHAR(255) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_brogliaccio_event (event_id, data_evento)
+  INDEX idx_brogliaccio_event (event_id, data_evento),
+  INDEX idx_brogliaccio_created_by (created_by_user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS interventi (

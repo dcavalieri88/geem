@@ -1,6 +1,6 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-only
-// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant Pieve Emanuele).
+// Sincronizzazione bidirezionale GEEM <-> GEEM Hub (tenant selezionato).
 // Identita' stabile per UUID, hash canonico, rilevamento conflitti, tombstone.
 // Utenti/password/2FA NON vengono sincronizzati: i riferimenti utente viaggiano
 // come username e vengono rimappati localmente.
@@ -41,7 +41,7 @@ class SyncEngine
                 'scope' => 'JOIN events e ON e.id = t.event_id AND e.comitato_id = ?'],
             'interventi' => ['refs' => ['event_id' => 'events'],
                 'scope' => 'JOIN events e ON e.id = t.event_id AND e.comitato_id = ?'],
-            'brogliaccio' => ['tenant' => true, 'refs' => ['event_id' => 'events'], 'vol_refs' => ['referente_id']],
+            'brogliaccio' => ['tenant' => true, 'refs' => ['event_id' => 'events'], 'vol_refs' => ['referente_id'], 'user_refs' => ['created_by_user_id']],
             'strutture_accoglienza' => ['tenant' => true, 'refs' => ['event_id' => 'events'],
                 'natural' => [['nome', 'event_id']]],
             'nuclei_familiari' => ['tenant' => true, 'refs' => ['event_id' => 'events', 'struttura_id' => 'strutture_accoglienza'],
