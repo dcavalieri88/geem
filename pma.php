@@ -444,7 +444,7 @@ function formatStatoPaziente($stato) {
             --text-muted: #64748b;
             --border-color: #d2d2d7;
             --p1-color: #dc2626;
-            --p2-color: #d97706;
+            --p2-color: #b45309;
             --p3-color: #166534;
             --p0-color: #111827;
         }
@@ -608,10 +608,21 @@ function formatStatoPaziente($stato) {
         
         
         
-        .btn-small { 
-            padding: 6px 12px; 
-            font-size: 0.8rem; 
-            border-radius: 6px; 
+        .btn-small {
+            padding: 10px 14px;
+            min-height: 44px;
+            font-size: 0.85rem;
+            border-radius: 8px;
+        }
+        .pma-tab-btn { min-height: 44px; }
+        .modal-close { min-width: 44px; min-height: 44px; }
+        /* Le griglie inline (vitali 6 colonne ecc.) non devono comprimere i campi su telefono. */
+        @media (max-width: 768px) {
+            .form-grid { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
+            .pma-inline-grid { grid-template-columns: 1fr !important; }
+        }
+        @media (max-width: 420px) {
+            .form-grid { grid-template-columns: 1fr !important; }
         }
 
         .pma-tabs-nav {
@@ -946,7 +957,7 @@ function formatStatoPaziente($stato) {
                         <input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
                         <div style="font-weight:700; font-size:0.8rem; text-transform:uppercase; color:#1d4ed8; margin-bottom:10px; letter-spacing:0.5px;">Gestione Congiunta Triage e Stato</div>
                         
-                        <div style="display:grid; grid-template-columns: 1fr 1fr 2fr auto; gap:10px; align-items:center;">
+                        <div class="pma-inline-grid" style="display:grid; grid-template-columns: 1fr 1fr 2fr auto; gap:10px; align-items:center;">
                             <div class="form-group u-m-0">
                                 <label style="font-size:0.7rem; color:#1d4ed8; font-weight:700;">Codice Triage</label>
                                 <select name="codice_triage_attuale" class="form-control" onchange="handleUnifiedTriageChange(this)" required>
@@ -1174,12 +1185,12 @@ function formatStatoPaziente($stato) {
                                 <input type="hidden" name="action" value="prescrivi_farmaco">
                                 <input type="hidden" name="paziente_id" value="<?= (int)$selectedPaziente['id'] ?>">
                                 <div style="font-weight:700; font-size:0.75rem; text-transform:uppercase; color:#166534; margin-bottom:8px; letter-spacing:0.5px;">Nuova Prescrizione</div>
-                                <div style="display:grid; grid-template-columns: 2fr 1fr 1fr; gap:8px; margin-bottom:8px;">
+                                <div class="pma-inline-grid" style="display:grid; grid-template-columns: 2fr 1fr 1fr; gap:8px; margin-bottom:8px;">
                                     <input type="text" name="farmaco" placeholder="Farmaco *" class="form-control" required>
                                     <input type="text" name="dose_prescritta" placeholder="Dosaggio *" class="form-control" required>
                                     <input type="text" name="via_somministrazione" placeholder="Via *" class="form-control" required>
                                 </div>
-                                <div style="display:grid; grid-template-columns: 2fr 1fr auto; gap:8px; align-items:center;">
+                                <div class="pma-inline-grid" style="display:grid; grid-template-columns: 2fr 1fr auto; gap:8px; align-items:center;">
                                     <select name="medico_id" class="form-control" required>
                                         <option value="">-- Seleziona Medico --</option>
                                         <?php foreach ($mediciList as $m): ?>
