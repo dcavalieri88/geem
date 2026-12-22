@@ -1,6 +1,4 @@
 <?php
-// SPDX-License-Identifier: AGPL-3.0-only
-// GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
 require_once __DIR__ . '/classes/User.php';
@@ -45,8 +43,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     
     // Salva Delegato
     $stmt->execute([$currentTenantId, 'delegato', trim($_POST['del_nome'] ?? ''), trim($_POST['del_tel'] ?? ''), trim($_POST['del_email'] ?? '')]);
-    // Salva Sala Operativa
-    $stmt->execute([$currentTenantId, 'sala_operativa', trim($_POST['sala_nome'] ?? ''), trim($_POST['sala_tel'] ?? ''), trim($_POST['sala_email'] ?? '')]);
+    // Salva SOL
+    $stmt->execute([$currentTenantId, 'sol', trim($_POST['sol_nome'] ?? ''), trim($_POST['sol_tel'] ?? ''), trim($_POST['sol_email'] ?? '')]);
     
     header("Location: dashboard.php?msg=contacts_saved");
     exit;
@@ -61,11 +59,11 @@ if ($currentTenantId !== null) {
 }
 
 $delegato = ['nome' => 'Non assegnato', 'telefono' => '', 'email' => ''];
-$salaOperativa = ['nome' => 'Sala Operativa (ND)', 'telefono' => '', 'email' => ''];
+$sol = ['nome' => 'Sala Operativa (ND)', 'telefono' => '', 'email' => ''];
 
 foreach ($contactsData as $c) {
     if ($c['ruolo'] === 'delegato') $delegato = $c;
-    if ($c['ruolo'] === 'sala_operativa') $salaOperativa = $c;
+    if ($c['ruolo'] === 'sol') $sol = $c;
 }
 
 if (isset($_GET['ajax_search'])) {
@@ -103,6 +101,64 @@ if (isset($_GET['ajax_search'])) {
 
     echo json_encode(['success' => true, 'results' => $results]);
     exit;
+}
+
+$isPieveEmanuele = Tenant::isPieveEmanuele();
+$livelloAllerta = 'ASSENTE'; $coloreHex = '#22c55e'; $coloreTesto = '#ffffff';
+if ($isPieveEmanuele && is_file(__DIR__ . '/allerte_cache.json')) {
+    $allerteData = json_decode(file_get_contents(__DIR__ . '/allerte_cache.json'), true);
+    if (is_array($allerteData)) {
+        $livelloAllerta = $allerteData['livello'] ?? $livelloAllerta;
+        $coloreHex = $allerteData['colore_hex'] ?? $coloreHex;
+        $coloreTesto = $allerteData['colore_testo'] ?? $coloreTesto;
+    }
+}
+
+$dashboardTreni = [];
+$haRitardi = false;
+$datiDisponibili = false;
+
+if ($isPieveEmanuele) {
+    $trainsUrl = "https://iechub.rfi.it/ArriviPartenze/ArrivalsDepartures/Monitor?Arrivals=False&Search=&PlaceId=1749";
+    $ch = curl_init();
+    curl_setopt($ch, CURLOPT_URL, $trainsUrl);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36');
+    curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+    $trainHtml = curl_exec($ch);
+    curl_close($ch);
+
+    if ($trainHtml !== FALSE && !empty($trainHtml)) {
+        $dom = new DOMDocument();
+        libxml_use_internal_errors(true);
+        $dom->loadHTML($trainHtml);
+        libxml_clear_errors();
+        $xpath = new DOMXPath($dom);
+
+        $rows = $xpath->query("//table[contains(@aria-label, 'testo')]//tbody//tr");
+        $count = 0;
+        foreach ($rows as $row) {
+            if ($count >= 5) break;
+            $cols = $row->getElementsByTagName("td");
+            if ($cols->length >= 8) {
+                $ritardo = trim($cols[5]->textContent) ?: "In orario";
+                if ($ritardo !== 'In orario' && !empty($ritardo)) {
+                    $haRitardi = true;
+                }
+                $dashboardTreni[] = [
+                    "treno" => trim($cols[2]->textContent),
+                    "destinazione" => trim($cols[3]->textContent),
+                    "orario" => trim($cols[4]->textContent),
+                    "ritardo" => $ritardo,
+                    "binario" => trim($cols[6]->textContent)
+                ];
+                $datiDisponibili = true;
+                $count++;
+            }
+        }
+    }
 }
 
 $currentYear = (int)date('Y');
@@ -161,14 +217,14 @@ foreach ($futureHolidays as $f) {
 <html lang="it">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard • GEEM Hub</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
     <style>
         :root {
-            --geem-red: #E30613;
-            --geem-dark: #b2040f;
+            --cri-red: #E30613;
+            --cri-dark: #b2040f;
             --bg-base: #f5f5f7;
             --card-bg: #ffffff;
             --text-main: #1d1d1f;
@@ -206,14 +262,14 @@ foreach ($futureHolidays as $f) {
         /* Widget Allerte Protezione Civile (Regione Lombardia) - Sincronizzato */
         .db-alert-widget {
             background: var(--card-bg);
-            border: 2px solid var(--geem-red);
+            border: 2px solid var(--cri-red);
             border-radius: 20px;
             padding: 20px;
             margin-bottom: 25px;
             box-shadow: 0 10px 30px rgba(227, 6, 19, 0.1);
         }
         .db-alert-title {
-            color: var(--geem-red);
+            color: var(--cri-red);
             margin: 0 0 15px 0;
             font-size: 1.1rem;
             text-transform: uppercase;
@@ -242,7 +298,7 @@ foreach ($futureHolidays as $f) {
         .db-alert-btn {
             display: block;
             text-align: center;
-            background: var(--geem-red);
+            background: var(--cri-red);
             color: white;
             text-decoration: none;
             padding: 12px;
@@ -252,7 +308,7 @@ foreach ($futureHolidays as $f) {
             transition: background 0.2s;
         }
         .db-alert-btn:hover {
-            background: var(--geem-dark);
+            background: var(--cri-dark);
             color: white;
         }
 
@@ -342,11 +398,11 @@ foreach ($futureHolidays as $f) {
         .db-search-header { font-size: 0.9rem; font-weight: 700; color: var(--text-main); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
         .db-search-box { background: #fafafa; padding: 6px; border-radius: 14px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02); display: flex; align-items: center; border: 1px solid var(--border-color); gap: 10px; }
         .db-search-box input { border: none; box-shadow: none; padding: 12px 10px; font-size: 0.95rem; width: 100%; flex-grow: 1; outline: none; background: transparent; }
-        .db-search-box button { border-radius: 10px; padding: 12px 20px; font-weight: 600; background: var(--geem-red); color: white; border: none; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-        .db-search-box button:hover { background: var(--geem-dark); }
+        .db-search-box button { border-radius: 10px; padding: 12px 20px; font-weight: 600; background: var(--cri-red); color: white; border: none; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+        .db-search-box button:hover { background: var(--cri-dark); }
 
         .db-section { margin-bottom: 25px; }
-        .db-section-title { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1.2px; color: var(--text-muted); font-weight: 700; margin-bottom: 12px; border-left: 3px solid var(--geem-red); padding-left: 10px; }
+        .db-section-title { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1.2px; color: var(--text-muted); font-weight: 700; margin-bottom: 12px; border-left: 3px solid var(--cri-red); padding-left: 10px; }
 
         .db-contact-card { 
             background: var(--card-bg); padding: 18px; border-radius: 20px; height: 100%;
@@ -357,7 +413,7 @@ foreach ($futureHolidays as $f) {
         .db-contact-card:hover { transform: translateY(-2px); box-shadow: 0 15px 35px rgba(0,0,0,0.08); }
         
         .db-contact-header { display: flex; align-items: flex-start; gap: 10px; padding-bottom: 8px; border-bottom: 1px dashed var(--border-color); }
-        .db-contact-icon { width: 38px; height: 38px; background: #fee2e2; color: var(--geem-red); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; flex-shrink: 0; }
+        .db-contact-icon { width: 38px; height: 38px; background: #fee2e2; color: var(--cri-red); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; flex-shrink: 0; }
         .db-contact-info strong { display: block; color: var(--text-main); font-size: 0.85rem; line-height: 1.2; margin-bottom: 2px; }
         .db-contact-info span { color: var(--text-muted); font-size: 0.8rem; font-weight: 600; display: block; }
 
@@ -394,10 +450,10 @@ foreach ($futureHolidays as $f) {
 
         .dashboard-grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
 
-        .db-cameras-hero { background: linear-gradient(135deg, #1a1a1a, #2d2d2d); border: 2px solid var(--geem-red); border-radius: 20px; padding: 20px; margin-bottom: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); position: relative; overflow: hidden; }
+        .db-cameras-hero { background: linear-gradient(135deg, #1a1a1a, #2d2d2d); border: 2px solid var(--cri-red); border-radius: 20px; padding: 20px; margin-bottom: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); position: relative; overflow: hidden; }
         .db-ch-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
         .db-ch-brand { display: flex; align-items: center; gap: 12px; }
-        .db-ch-icon { width: 45px; height: 45px; background: rgba(227, 6, 19, 0.15); color: var(--geem-red); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; }
+        .db-ch-icon { width: 45px; height: 45px; background: rgba(227, 6, 19, 0.15); color: var(--cri-red); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; }
         .db-ch-title h4 { font-size: 1.05rem; font-weight: 700; color: #ffffff; }
         .db-ch-title span { font-size: 0.7rem; color: #9ca3af; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
 
@@ -405,8 +461,8 @@ foreach ($futureHolidays as $f) {
         .db-ch-logos img { height: 40px; width: auto; object-fit: contain; background: #ffffff; padding: 3px 8px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
 
         .db-ch-desc { font-size: 0.85rem; color: #d1d5db; margin-bottom: 15px; line-height: 1.4; }
-        .db-ch-btn { display: flex; margin: 0 auto; width: fit-content; align-items: center; justify-content: center; gap: 10px; background: var(--geem-red); color: white; padding: 10px 24px; border-radius: 12px; font-weight: 700; font-size: 0.9rem; text-decoration: none; transition: background 0.2s; }
-        .db-ch-btn:hover { background: var(--geem-dark); color: white; }
+        .db-ch-btn { display: flex; margin: 0 auto; width: fit-content; align-items: center; justify-content: center; gap: 10px; background: var(--cri-red); color: white; padding: 10px 24px; border-radius: 12px; font-weight: 700; font-size: 0.9rem; text-decoration: none; transition: background 0.2s; }
+        .db-ch-btn:hover { background: var(--cri-dark); color: white; }
 
         /* MODALE CONTATTI */
         .db-modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
@@ -417,8 +473,8 @@ foreach ($futureHolidays as $f) {
         .db-form-group { margin-bottom: 15px; }
         .db-form-group label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; color: var(--text-muted); text-transform: uppercase; }
         .db-form-group input { width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
-        .db-btn-save { background: var(--geem-red); color: #fff; border: none; padding: 12px 20px; border-radius: 10px; width: 100%; font-weight: bold; cursor: pointer; margin-top: 10px; }
-        .db-btn-save:hover { background: var(--geem-dark); }
+        .db-btn-save { background: var(--cri-red); color: #fff; border: none; padding: 12px 20px; border-radius: 10px; width: 100%; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        .db-btn-save:hover { background: var(--cri-dark); }
         .edit-contacts-btn { background: #f3f4f6; color: #4b5563; border: 1px solid #d1d5db; padding: 5px 12px; border-radius: 6px; font-size: 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 5px; font-weight: 600; transition: 0.2s; }
         .edit-contacts-btn:hover { background: #e5e7eb; color: #111827; }
 
@@ -492,11 +548,32 @@ foreach ($futureHolidays as $f) {
         <div class="dashboard-grid">
             
             <div>
+                <?php if ($isPieveEmanuele): ?>
+                <!-- WIDGET ALLERTE PROTEZIONE CIVILE DINAMICO -->
+                <div class="db-alert-widget">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #f0f0f2; padding-bottom: 8px;">
+                        <img src="assets/image/regionelombardia.png" alt="Regione Lombardia" style="height: auto; width: 140px; display: block;">
+                        <img src="assets/image/E015-Logo_RGB.png" alt="E015" style="height: 30px; width: auto; display: block;">
+                    </div>
+                    <h3 class="db-alert-title" style="margin-top: 0;">Allerte Protezione Civile</h3>
+                    <div class="db-alert-box" id="alertBoxWidget">
+                        <span style="display:block; font-size:0.85em; opacity:0.9; margin-bottom:4px;">LIVELLO MASSIMO:</span>
+                        <span style="display:block; font-size:1.15em;" id="alertLevelText"><?= htmlspecialchars($livelloAllerta) ?></span>
+                    </div>
+                    <p class="db-alert-text">
+                        Il livello di criticità indicato è il massimo previsto per tutti i rischi nella fascia oraria di competenza dei dati recepiti e considera tutte le zone omogenee di interesse.
+                    </p>
+                    <a href="allertlom.php" target="_blank" class="db-alert-btn">
+                        APRI PAGINA DETTAGLIATA
+                    </a>
+                </div>
+
+                <?php endif; ?>
                 <div class="db-weather-widget">
                     <i class="bi bi-cloud-sun db-weather-bg-icon"></i>
                     <div class="db-weather-main">
                         <div>
-                            <h6 class="db-weather-city">Meteo locale</h6>
+                            <h6 class="db-weather-city">Milano</h6>
                             <div class="db-weather-temp" id="w-temp">--°</div>
                             <div class="db-weather-desc" id="w-desc">Caricamento...</div>
                         </div>
@@ -530,6 +607,9 @@ foreach ($futureHolidays as $f) {
                                 <span class="db-wd-val" id="w-sun">-- / --</span>
                             </div>
                         </div>
+                    </div>
+                    <div>
+                        <a href="https://weather.com/it-IT/tempo/oggi/l/5b91016228ef489c0612cbe79c0bd55a519a34b7ad5559c21b89c6274c90b234" target="_blank" class="db-btn-weather">Previsioni Complete &raquo;</a>
                     </div>
                 </div>
 
@@ -589,27 +669,124 @@ foreach ($futureHolidays as $f) {
                             <div class="db-contact-header">
                                 <div class="db-contact-icon"><i class="bi bi-headset"></i></div>
                                 <div class="db-contact-info">
-                                    <strong>Sala Operativa</strong>
-                                    <span><?= htmlspecialchars($salaOperativa['nome']) ?></span>
+                                    <strong>Sala Operativa (SOL)</strong>
+                                    <span><?= htmlspecialchars($sol['nome']) ?></span>
                                 </div>
                             </div>
                             <div class="db-contact-details">
-                                <?php if ($salaOperativa['telefono']): ?>
-                                <a href="tel:<?= htmlspecialchars(preg_replace('/[^0-9+]/', '', $salaOperativa['telefono'])) ?>" class="db-cd-row is-phone"><i class="bi bi-telephone-fill"></i> <?= htmlspecialchars($salaOperativa['telefono']) ?></a>
+                                <?php if ($sol['telefono']): ?>
+                                <a href="tel:<?= htmlspecialchars(preg_replace('/[^0-9+]/', '', $sol['telefono'])) ?>" class="db-cd-row is-phone"><i class="bi bi-telephone-fill"></i> <?= htmlspecialchars($sol['telefono']) ?></a>
                                 <?php endif; ?>
-                                <?php if ($salaOperativa['email']): ?>
-                                <a href="mailto:<?= htmlspecialchars($salaOperativa['email']) ?>" class="db-cd-row is-email"><i class="bi bi-envelope-fill"></i> <?= htmlspecialchars($salaOperativa['email']) ?></a>
+                                <?php if ($sol['email']): ?>
+                                <a href="mailto:<?= htmlspecialchars($sol['email']) ?>" class="db-cd-row is-email"><i class="bi bi-envelope-fill"></i> <?= htmlspecialchars($sol['email']) ?></a>
                                 <?php endif; ?>
                             </div>
                         </div>
 
+                        <div class="db-contact-card">
+                            <div class="db-contact-header">
+                                <div class="db-contact-icon"><i class="bi bi-shield-lock-fill"></i></div>
+                                <div class="db-contact-info">
+                                    <strong>Urgenze GEEM</strong>
+                                    <span>Davide Cavalieri</span>
+                                </div>
+                            </div>
+                            <div class="db-contact-details">
+                                <a href="tel:3472693646" class="db-cd-row is-phone"><i class="bi bi-telephone-fill"></i> 347 269 3646</a>
+                                <a href="mailto:davide.cavalieri@cripieveemanuele.it" class="db-cd-row is-email"><i class="bi bi-envelope-fill"></i> davide.cavalieri@cripieveemanuele.it</a>
+                            </div>
+                        </div>
 
                     </div>
                 </div>
 
+                <?php if ($isPieveEmanuele): ?>
+                <div class="db-cameras-hero">
+                    <div class="db-ch-header">
+                        <div class="db-ch-brand">
+                            <div class="db-ch-icon">
+                                <i class="bi bi-camera-video-fill"></i>
+                            </div>
+                            <div class="db-ch-title">
+                                <span>Sorveglianza Viabilistica</span>
+                                <h4>Centrale Video Tangenziali</h4>
+                            </div>
+                        </div>
+                        <div class="db-ch-logos">
+                            <img src="assets/image/serravalle.png" alt="Serravalle">
+                            <img src="assets/image/E015-Logo_RGB.png" alt="E015">
+                        </div>
+                    </div>
+                    <div class="db-ch-desc">
+                        Accesso rapido ai flussi video in tempo reale delle tratte autostradali e tangenziali milanesi per il coordinamento delle emergenze.
+                    </div>
+                    <a href="telecamere.php" target="_blank" class="db-ch-btn">
+                        <i class="bi bi-display-fill"></i> Apri Plancia Operativa Video
+                    </a>
+                </div>
+
+                <div class="db-train-card">
+                    <div class="db-train-card-header">
+                        <div class="db-train-brand">
+                            <div class="db-train-icon-box">
+                                <i class="bi bi-train-front-fill"></i>
+                            </div>
+                            <div class="db-train-title-group">
+                                <span>Stazione RFI</span>
+                                <h4>Pieve Emanuele</h4>
+                            </div>
+                        </div>
+                        <?php if (!$datiDisponibili): ?>
+                            <span class="db-train-badge badge-alert"><i class="bi bi-exclamation-triangle-fill"></i> Offline</span>
+                        <?php elseif ($haRitardi): ?>
+                            <span class="db-train-badge badge-alert"><i class="bi bi-clock-fill"></i> Ritardi</span>
+                        <?php else: ?>
+                            <span class="db-train-badge badge-ok"><i class="bi bi-check-circle-fill"></i> Regolare</span>
+                        <?php endif; ?>
+                    </div>
+
+                    <?php if (!$datiDisponibili): ?>
+                        <div style="font-size: 0.85rem; color: var(--text-muted); text-align: center; padding: 20px 0;">Impossibile contattare RFI al momento.</div>
+                    <?php else: ?>
+                        <div class="db-train-table-wrapper">
+                            <table class="db-train-table">
+                                <thead>
+                                    <tr>
+                                        <th>Treno</th>
+                                        <th>Destinazione</th>
+                                        <th>Orario</th>
+                                        <th>Binario</th>
+                                        <th class="u-text-right">Stato</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($dashboardTreni as $dt): ?>
+                                        <tr>
+                                            <td data-label="Treno"><span class="train-num-pill"><?= htmlspecialchars($dt['treno']) ?></span></td>
+                                            <td data-label="Destinazione"><span class="train-dest-text"><?= htmlspecialchars($dt['destinazione']) ?></span></td>
+                                            <td data-label="Orario"><strong><?= htmlspecialchars($dt['orario']) ?></strong></td>
+                                            <td data-label="Binario"><span class="train-bin-pill"><?= htmlspecialchars($dt['binario']) ?></span></td>
+                                            <td data-label="Stato" class="u-text-right">
+                                                <?php if ($dt['ritardo'] !== 'In orario'): ?>
+                                                    <span class="db-train-delay-tag delay-late"><?= htmlspecialchars($dt['ritardo']) ?></span>
+                                                <?php else: ?>
+                                                    <span class="db-train-delay-tag delay-on-time">In orario</span>
+                                                <?php endif; ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+
+                    <a href="treni.php" class="db-train-footer-link">Apri Tabellone Completo in Tempo Reale &raquo;</a>
+                </div>
+                <?php endif; ?>
+
                 <div class="db-search-panel">
                     <div class="db-search-header">
-                        <i class="bi bi-search u-text-geem"></i> Trova Volontario Rapido
+                        <i class="bi bi-search u-text-cri"></i> Trova Volontario Rapido
                     </div>
                     <div class="db-search-box">
                         <input type="text" id="volSearchInput" placeholder="Digita Cognome, Nome o Telefono...">
@@ -632,7 +809,7 @@ foreach ($futureHolidays as $f) {
                 <?= geem_csrf_field() ?>
                 <input type="hidden" name="action" value="save_contacts">
                 
-                <h4 style="font-size: 0.95rem; margin: 15px 0 10px 0; color: var(--geem-red);">Delegato Area Operazioni</h4>
+                <h4 style="font-size: 0.95rem; margin: 15px 0 10px 0; color: var(--cri-red);">Delegato Area Operazioni</h4>
                 <div class="db-form-group">
                     <label>Nome e Cognome</label>
                     <input type="text" name="del_nome" value="<?= htmlspecialchars($delegato['nome'] === 'Non assegnato' ? '' : $delegato['nome']) ?>" required>
@@ -648,19 +825,19 @@ foreach ($futureHolidays as $f) {
                     </div>
                 </div>
 
-                <h4 style="font-size: 0.95rem; margin: 20px 0 10px 0; color: var(--geem-red);">Sala Operativa</h4>
+                <h4 style="font-size: 0.95rem; margin: 20px 0 10px 0; color: var(--cri-red);">Sala Operativa (SOL)</h4>
                 <div class="db-form-group">
                     <label>Nome / Identificativo</label>
-                    <input type="text" name="sala_nome" value="<?= htmlspecialchars($salaOperativa['nome'] === 'Sala Operativa (ND)' ? '' : $salaOperativa['nome']) ?>" required>
+                    <input type="text" name="sol_nome" value="<?= htmlspecialchars($sol['nome'] === 'Sala Operativa (ND)' ? '' : $sol['nome']) ?>" required>
                 </div>
                 <div class="db-form-group" style="display:flex; gap:10px;">
                     <div style="flex:1;">
                         <label>Telefono</label>
-                        <input type="text" name="sala_tel" value="<?= htmlspecialchars($salaOperativa['telefono']) ?>">
+                        <input type="text" name="sol_tel" value="<?= htmlspecialchars($sol['telefono']) ?>">
                     </div>
                     <div style="flex:1;">
                         <label>Email</label>
-                        <input type="email" name="sala_email" value="<?= htmlspecialchars($salaOperativa['email']) ?>">
+                        <input type="email" name="sol_email" value="<?= htmlspecialchars($sol['email']) ?>">
                     </div>
                 </div>
 
@@ -672,6 +849,24 @@ foreach ($futureHolidays as $f) {
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
+        <?php if ($isPieveEmanuele): ?>
+        async function updateAlertsWidget() {
+            try {
+                const response = await fetch('fetch_allerte.php');
+                const data = await response.json();
+                if (data && data.livello) {
+                    const box = document.getElementById('alertBoxWidget');
+                    const text = document.getElementById('alertLevelText');
+                    if (box && text) {
+                        text.innerText = data.livello;
+                        if (data.colore_hex) box.style.backgroundColor = data.colore_hex;
+                        if (data.colore_testo) box.style.color = data.colore_testo;
+                    }
+                }
+            } catch(e) { console.error('Errore aggiornamento allerte', e); }
+        }
+        updateAlertsWidget();
+        <?php endif; ?>
         function updateClock() {
             const now = new Date();
             const timeEl = document.getElementById('clockTime');
@@ -689,7 +884,7 @@ foreach ($futureHolidays as $f) {
         updateClock();
 
         async function fetchWeather() {
-            const url = "https://api.open-meteo.com/v1/forecast?latitude=41.9028&longitude=12.4964&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=Europe%2FRome";
+            const url = "https://api.open-meteo.com/v1/forecast?latitude=45.4642&longitude=9.1900&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=Europe%2FRome";
             try {
                 const response = await fetch(url);
                 const data = await response.json();
@@ -745,7 +940,7 @@ foreach ($futureHolidays as $f) {
                     if (!vol.squadra && !vol.evento) statusHtml = `<div class="db-status libero"><i class="bi bi-check-circle"></i> Disponibile / Non in servizio</div>`;
                     
                     html += `<div class="db-result-card" style="display:flex; flex-direction:column; justify-content:space-between;">`;
-                    html += `<div><div style="font-weight:700; font-size:0.9rem; color:var(--text-main);">${vol.cognome} ${vol.nome}</div><div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px;"><i class="bi bi-geo-alt-fill" style="color:var(--geem-red);"></i> ${vol.comitato || 'Comitato N/D'}</div></div>`;
+                    html += `<div><div style="font-weight:700; font-size:0.9rem; color:var(--text-main);">${vol.cognome} ${vol.nome}</div><div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px;"><i class="bi bi-geo-alt-fill" style="color:var(--cri-red);"></i> ${vol.comitato || 'Comitato N/D'}</div></div>`;
                     html += `<div style="margin-bottom:8px;"><a href="tel:${vol.telefono}" class="db-phone-chip"><i class="bi bi-telephone-fill" style="color:#166534;"></i> ${vol.telefono ? vol.telefono : 'Nessun numero'}</a></div>`;
                     html += `<div>${statusHtml}</div>`;
                     html += `</div>`;
@@ -754,7 +949,7 @@ foreach ($futureHolidays as $f) {
                 resDiv.innerHTML = html;
             } catch (err) {
                 console.error(err);
-                resDiv.innerHTML = '<div style="color:var(--geem-red); text-align:center; font-size:0.85rem; padding:10px;">Errore durante la ricerca</div>';
+                resDiv.innerHTML = '<div style="color:var(--cri-red); text-align:center; font-size:0.85rem; padding:10px;">Errore durante la ricerca</div>';
             }
         };
 
