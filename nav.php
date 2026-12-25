@@ -61,6 +61,7 @@ $currentTenantId = Tenant::getCurrentId();
             <a href="gestione_radio.php" class="<?= $current_page === 'gestione_radio.php' ? 'active' : '' ?>">Radio</a>
             </div></div>
             <?php if ($currentTenantId !== null): ?><a href="rendicontazione.php" class="nav-top-link <?= $current_page === 'rendicontazione.php' ? 'active' : '' ?>">Rendicontazione</a><?php endif; ?>
+            <?php if ($currentTenantId !== null): ?><a href="benefici_legge.php" class="nav-top-link <?= $current_page === 'benefici_legge.php' ? 'active' : '' ?>">Benefici di legge</a><?php endif; ?>
             <a href="reportistica.php" class="nav-top-link <?= $current_page === 'reportistica.php' ? 'active' : '' ?>">Report</a>
             <?php if ($isAdminNav): ?>
             <div class="nav-item align-right <?= $navAdminActive ? 'has-active' : '' ?>" data-dropdown>

@@ -17,6 +17,18 @@ installazione e selezionare il Comitato su cui operare.
 - PMA Fase 4: braccialetto paziente con codice pubblico non sequenziale e QR con solo token opaco (hash in database, ristampa sostitutiva, scansione camera/manuale dopo login e conferma triage/area), allegati clinici privati fuori webroot con hash e archiviazione non cancellazione, export controllato FHIR R4/CSV/XML/PDF con minimizzazione e audit, import solo validazione e API read-only con token scoped evento/tenant, scadenza, revoca, rate limit e audit. Integrazioni solo predisposte: nessuna connessione a ospedali, AREU o Gaia, webhook disattivati e nessun invio automatico.
 - Rendicontazione ordinaria ed eventi, donazioni, budget, allegati privati,
   grafici ed esportazioni CSV/PDF.
+- Benefici di legge artt. 39/40 D.Lgs 1/2018: atti di attivazione,
+  presenze con contatori indicativi dei limiti di giornate (30/90, 60/180
+  con emergenza nazionale o estensione autorizzata, 10/30 per formazione e
+  attivita' assimilate), pratiche di rimborso datore di lavoro, lavoratore
+  autonomo (tetto giornaliero come parametro datato) e organizzazione,
+  spese con categorie e autorizzazioni preventive, allegati privati fuori
+  webroot, attestato nominativo PDF, fascicolo pratica ZIP, scadenze e
+  collegamento ai movimenti di rendicontazione. I dati lavoro in rubrica
+  volontari sono visibili e modificabili solo da responsabili e
+  amministratori e restano fuori dalle esportazioni della rubrica. Il modulo
+  registra attivazioni e prepara documenti: non dichiara che il beneficio
+  spetti.
 - Identita Comitato: loghi caricati dall'admin locale, intestazione fiscale e
   PDF personalizzati con i dati del Comitato proprietario.
 - Utenti e ruoli: Amministratore, Responsabile emergenze, Operatore e Sola

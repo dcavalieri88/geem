@@ -6,6 +6,7 @@ geem_session_start();
 require_once __DIR__ . '/classes/User.php';
 require_once __DIR__ . '/classes/Tenant.php';
 require_once __DIR__ . '/classes/UploadSecurity.php';
+require_once __DIR__ . '/classes/BeneficiLegge.php';
 
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php');
@@ -26,6 +27,29 @@ $error = '';
 $isVolunteer = User::isVolunteer();
 $canModify = !$isVolunteer && User::canUpdate();
 $canCreate = !$isVolunteer && User::canCreate();
+
+// Dati lavoro per i benefici di legge: visibili e salvabili solo dai manager.
+$isManagerBenefici = User::isManager();
+$tipiLavoratore = array_merge(['' => 'Non indicato'], BeneficiLegge::TIPI_LAVORATORE);
+$beneficiDaPost = function () use ($isManagerBenefici, $tipiLavoratore): ?array {
+    // Per gli altri ruoli i campi lavoro non vengono mai salvati, anche se
+    // inviati nel POST. Se la sezione non e' stata inviata ritorna null:
+    // in modifica i valori gia' presenti restano invariati.
+    if (!$isManagerBenefici || !isset($_POST['tipo_lavoratore'])) {
+        return null;
+    }
+    $tipo = trim((string)$_POST['tipo_lavoratore']);
+    if (!array_key_exists($tipo, $tipiLavoratore)) {
+        $tipo = '';
+    }
+    $valori = ['tipo_lavoratore' => $tipo !== '' ? $tipo : null];
+    foreach (['datore_denominazione' => 255, 'datore_recapito' => 255, 'datore_pec' => 255, 'partita_iva' => 20] as $campo => $max) {
+        $v = trim((string)($_POST[$campo] ?? ''));
+        $v = function_exists('mb_substr') ? mb_substr($v, 0, $max) : substr($v, 0, $max);
+        $valori[$campo] = $v !== '' ? $v : null;
+    }
+    return $valori;
+};
 
 $tipiSpecializzazioni = [
     'Generico', 'OPSA', 'SMTS', 'USPS', 'UC', 'CBRN', 'TLC', 'SAPR', 'RFL',
@@ -107,6 +131,9 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_pdf') {
 $action = $_GET['action'] ?? 'index';
 $editId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
+// Colonne lavoro su volunteers (e tabelle benefici): create se assenti.
+BeneficiLegge::ensureTables($pdo);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($isVolunteer) {
         $error = "Accesso negato: il tuo profilo è in sola lettura.";
@@ -130,12 +157,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $matricola = trim($_POST['matricola'] ?? '');
 
                     if ($nome !== '' && $cognome !== '') {
-                        $stmt = $pdo->prepare("
-                            INSERT INTO volunteers 
-                            (nome, cognome, data_nascita, codice_fiscale, telefono, email, specializzazione, comitato, patente, matricola, comitato_id) 
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ");
-                        $stmt->execute([$nome, $cognome, $dataNascita, $codiceFiscale, $telefono, $email, $specializzazione, $comitato, $patente, $matricola, $activeTenantId]);
+                        $volCols = ['nome', 'cognome', 'data_nascita', 'codice_fiscale', 'telefono', 'email', 'specializzazione', 'comitato', 'patente', 'matricola'];
+                        $volVals = [$nome, $cognome, $dataNascita, $codiceFiscale, $telefono, $email, $specializzazione, $comitato, $patente, $matricola];
+                        $beneficiValori = $beneficiDaPost();
+                        if ($beneficiValori !== null) {
+                            foreach ($beneficiValori as $campo => $valore) {
+                                $volCols[] = $campo;
+                                $volVals[] = $valore;
+                            }
+                        }
+                        $volCols[] = 'comitato_id';
+                        $volVals[] = $activeTenantId;
+                        $stmt = $pdo->prepare('INSERT INTO volunteers (' . implode(', ', $volCols) . ') VALUES (' . implode(', ', array_fill(0, count($volCols), '?')) . ')');
+                        $stmt->execute($volVals);
                         $message = "Volontario aggiunto con successo.";
                     } else {
                         $error = "I campi Nome e Cognome sono obbligatori.";
@@ -186,13 +220,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $matricola = trim($_POST['matricola'] ?? '');
 
                     if ($id > 0 && $nome !== '' && $cognome !== '') {
-                        $stmt = $pdo->prepare("
-                            UPDATE volunteers SET 
-                            nome = ?, cognome = ?, data_nascita = ?, codice_fiscale = ?, telefono = ?, 
-                            email = ?, specializzazione = ?, comitato = ?, patente = ?, matricola = ? 
-                            WHERE id = ? AND comitato_id = ?
-                        ");
-                        $stmt->execute([$nome, $cognome, $dataNascita, $codiceFiscale, $telefono, $email, $specializzazione, $comitato, $patente, $matricola, $id, $activeTenantId]);
+                        $volSets = ['nome = ?', 'cognome = ?', 'data_nascita = ?', 'codice_fiscale = ?', 'telefono = ?', 'email = ?', 'specializzazione = ?', 'comitato = ?', 'patente = ?', 'matricola = ?'];
+                        $volVals = [$nome, $cognome, $dataNascita, $codiceFiscale, $telefono, $email, $specializzazione, $comitato, $patente, $matricola];
+                        $beneficiValori = $beneficiDaPost();
+                        if ($beneficiValori !== null) {
+                            foreach ($beneficiValori as $campo => $valore) {
+                                $volSets[] = $campo . ' = ?';
+                                $volVals[] = $valore;
+                            }
+                        }
+                        $volVals[] = $id;
+                        $volVals[] = $activeTenantId;
+                        $stmt = $pdo->prepare('UPDATE volunteers SET ' . implode(', ', $volSets) . ' WHERE id = ? AND comitato_id = ?');
+                        $stmt->execute($volVals);
                         $message = "Volontario aggiornato con successo.";
                         header('Location: rubrica_volontari.php');
                         exit;
@@ -225,8 +265,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $showArchived = $canModify && isset($_GET['archiviati']);
 $editRow = null;
 if ($action === 'edit' && $editId > 0 && $canModify) {
-    $st = $pdo->prepare("SELECT * FROM volunteers WHERE id = ?");
-    $st->execute([$editId]);
+    // Stesso ambito tenant dell'elenco: niente dati di altri comitati,
+    // compresi i dati lavoro per i benefici di legge.
+    if (!User::isGeneralAdmin() || Tenant::getCurrentId() !== null) {
+        $st = $pdo->prepare("SELECT * FROM volunteers WHERE id = ? AND comitato_id = ?");
+        $st->execute([$editId, $activeTenantId]);
+    } else {
+        $st = $pdo->prepare("SELECT * FROM volunteers WHERE id = ?");
+        $st->execute([$editId]);
+    }
     $editRow = $st->fetch(PDO::FETCH_ASSOC);
 }
 
@@ -525,6 +572,37 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
                         <input type="text" name="matricola" class="form-control" value="<?= htmlspecialchars($editRow['matricola'] ?? '') ?>">
                     </div>
                 </div>
+
+                <?php if ($isManagerBenefici): ?>
+                <div class="section-title">Lavoro e benefici di legge</div>
+                <p class="u-text-muted" style="font-size: 0.85rem; margin: 0 0 12px;">Visibili e modificabili solo da responsabili e amministratori. Servono per attestati e pratiche dei benefici di legge e non sono inclusi nelle esportazioni della rubrica.</p>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Tipo di lavoratore</label>
+                        <select name="tipo_lavoratore" class="form-control">
+                            <?php foreach ($tipiLavoratore as $codiceTipo => $labelTipo): ?>
+                                <option value="<?= htmlspecialchars($codiceTipo) ?>" <?= (($editRow['tipo_lavoratore'] ?? '') === $codiceTipo) ? 'selected' : '' ?>><?= htmlspecialchars($labelTipo) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Partita IVA</label>
+                        <input type="text" name="partita_iva" class="form-control" maxlength="20" value="<?= htmlspecialchars((string)($editRow['partita_iva'] ?? '')) ?>">
+                    </div>
+                    <div class="form-group">
+                        <label>Datore di lavoro (denominazione)</label>
+                        <input type="text" name="datore_denominazione" class="form-control" maxlength="255" value="<?= htmlspecialchars((string)($editRow['datore_denominazione'] ?? '')) ?>">
+                    </div>
+                    <div class="form-group">
+                        <label>Recapito datore di lavoro</label>
+                        <input type="text" name="datore_recapito" class="form-control" maxlength="255" value="<?= htmlspecialchars((string)($editRow['datore_recapito'] ?? '')) ?>">
+                    </div>
+                    <div class="form-group">
+                        <label>PEC datore di lavoro</label>
+                        <input type="email" name="datore_pec" class="form-control" maxlength="255" value="<?= htmlspecialchars((string)($editRow['datore_pec'] ?? '')) ?>">
+                    </div>
+                </div>
+                <?php endif; ?>
 
                 <div style="margin-top: 25px; display: flex; gap: 10px;">
                     <button type="submit" class="btn"><?= $editRow ? 'Aggiorna Volontario' : 'Salva Volontario' ?></button>

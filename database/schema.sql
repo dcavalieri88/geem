@@ -223,6 +223,11 @@ CREATE TABLE IF NOT EXISTS volunteers (
   comitato VARCHAR(255) NULL,
   patente VARCHAR(80) NULL,
   matricola VARCHAR(80) NULL,
+  tipo_lavoratore VARCHAR(30) NULL,
+  datore_denominazione VARCHAR(255) NULL,
+  datore_recapito VARCHAR(255) NULL,
+  datore_pec VARCHAR(255) NULL,
+  partita_iva VARCHAR(20) NULL,
   comitato_id INT NULL,
   archived_at DATETIME NULL,
   archived_by INT NULL,
@@ -1206,3 +1211,183 @@ CREATE TABLE IF NOT EXISTS pma_import_log (
             applicato TINYINT(1) NOT NULL DEFAULT 0, note TEXT NULL,
             UNIQUE KEY uq_pma_imp_log_uuid (sync_uuid), UNIQUE KEY uq_pma_imp_log_request (client_request_id), INDEX idx_pma_imp_log_evento (event_id, recorded_at), INDEX idx_pma_imp_log_tenant (comitato_id, event_id), INDEX idx_pma_imp_log_uuid (import_uuid, id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Benefici di legge artt. 39/40 D.Lgs 1/2018: attivazioni, presenze,
+-- pratiche di rimborso, spese, allegati privati, parametri datati e storico
+-- stati. Nello schema di installazione comitato_id e' NOT NULL: ogni record
+-- appartiene a un tenant. Eccezione: benefici_parametri ammette comitato_id
+-- NULL per i seed globali di riferimento inseriti sotto. A runtime
+-- BeneficiLegge::ensureTables() crea le stesse tabelle se assenti (su
+-- installazioni esistenti comitato_id resta NULL come da DDL runtime) e
+-- semina i parametri del tetto autonomo per il tenant corrente alla prima
+-- apertura del modulo: i seed globali documentano i valori noti e non
+-- sostituiscono i parametri del tenant letti dalle query applicative.
+-- sync_uuid e' l'identita' stabile per la sincronizzazione bidirezionale.
+CREATE TABLE IF NOT EXISTS benefici_attivazioni (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  event_id INT NULL,
+  titolo VARCHAR(255) NOT NULL,
+  tipo_attivita VARCHAR(40) NOT NULL,
+  autorita_tipo VARCHAR(40) NOT NULL,
+  autorita_nome VARCHAR(255) NULL,
+  data_comunicazione DATE NULL,
+  protocollo VARCHAR(120) NULL,
+  data_inizio DATE NULL,
+  data_fine DATE NULL,
+  emergenza_nazionale TINYINT NOT NULL DEFAULT 0,
+  estensione_autorizzata TINYINT NOT NULL DEFAULT 0,
+  estensione_riferimento VARCHAR(255) NULL,
+  note TEXT NULL,
+  created_by INT NULL,
+  updated_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_benefici_attivazioni_sync_uuid (sync_uuid),
+  INDEX idx_benefici_attivazioni_tenant (comitato_id, archived_at),
+  INDEX idx_benefici_attivazioni_evento (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS benefici_presenze (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  attivazione_id BIGINT NOT NULL,
+  volunteer_id INT NOT NULL,
+  data DATE NOT NULL,
+  fonte VARCHAR(20) NOT NULL DEFAULT 'manuale',
+  note VARCHAR(255) NULL,
+  created_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_presenza (attivazione_id, volunteer_id, data),
+  UNIQUE KEY uq_benefici_presenze_sync_uuid (sync_uuid),
+  INDEX idx_benefici_presenze_tenant_data (comitato_id, data),
+  INDEX idx_benefici_presenze_volontario_data (volunteer_id, data)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS benefici_pratiche (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  attivazione_id BIGINT NOT NULL,
+  tipo VARCHAR(30) NOT NULL,
+  volunteer_id INT NULL,
+  stato VARCHAR(30) NOT NULL DEFAULT 'bozza',
+  importo_richiesto DECIMAL(12,2) NULL,
+  importo_approvato DECIMAL(12,2) NULL,
+  importo_rimborsato DECIMAL(12,2) NULL,
+  anticipazione_importo DECIMAL(12,2) NULL,
+  anticipazione_data DATE NULL,
+  modalita_rimborso VARCHAR(30) NULL,
+  data_presentazione DATE NULL,
+  protocollo_presentazione VARCHAR(120) NULL,
+  data_scadenza DATE NULL,
+  datore_denominazione VARCHAR(255) NULL,
+  datore_pec VARCHAR(255) NULL,
+  note TEXT NULL,
+  created_by INT NULL,
+  updated_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_benefici_pratiche_sync_uuid (sync_uuid),
+  INDEX idx_benefici_pratiche_tenant_stato (comitato_id, stato),
+  INDEX idx_benefici_pratiche_attivazione (attivazione_id),
+  INDEX idx_benefici_pratiche_scadenza (data_scadenza)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS benefici_spese (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  pratica_id BIGINT NOT NULL,
+  categoria VARCHAR(60) NOT NULL,
+  descrizione VARCHAR(500) NOT NULL,
+  data_spesa DATE NULL,
+  importo DECIMAL(12,2) NOT NULL,
+  importo_ammesso DECIMAL(12,2) NULL,
+  autorizzazione_preventiva TINYINT NOT NULL DEFAULT 0,
+  autorizzazione_riferimento VARCHAR(255) NULL,
+  movimento_id BIGINT NULL,
+  movimento_rimborso_id BIGINT NULL,
+  fornitore VARCHAR(255) NULL,
+  documento_riferimento VARCHAR(160) NULL,
+  note TEXT NULL,
+  created_by INT NULL,
+  updated_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_benefici_spese_sync_uuid (sync_uuid),
+  INDEX idx_benefici_spese_tenant_pratica (comitato_id, pratica_id, archived_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS benefici_allegati (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  attivazione_id BIGINT NULL,
+  pratica_id BIGINT NULL,
+  spesa_id BIGINT NULL,
+  nome_originale VARCHAR(255) NOT NULL,
+  nome_archivio VARCHAR(120) NOT NULL UNIQUE,
+  mime_type VARCHAR(100) NOT NULL,
+  dimensione BIGINT NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  uploaded_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  archived_at DATETIME NULL,
+  archived_by INT NULL,
+  archive_reason VARCHAR(255) NULL,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_benefici_allegati_sync_uuid (sync_uuid),
+  INDEX idx_benefici_allegati_tenant_attivazione (comitato_id, attivazione_id),
+  INDEX idx_benefici_allegati_tenant_pratica (comitato_id, pratica_id),
+  INDEX idx_benefici_allegati_tenant_spesa (comitato_id, spesa_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- comitato_id NULL ammesso solo qui, per i seed globali di riferimento.
+CREATE TABLE IF NOT EXISTS benefici_parametri (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NULL,
+  chiave VARCHAR(60) NOT NULL,
+  valore DECIMAL(12,2) NOT NULL,
+  data_validita DATE NOT NULL,
+  riferimento VARCHAR(255) NULL,
+  created_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_benefici_parametri_sync_uuid (sync_uuid),
+  INDEX idx_benefici_parametri_tenant_chiave (comitato_id, chiave, data_validita)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS benefici_stati_storico (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  comitato_id INT NOT NULL,
+  pratica_id BIGINT NOT NULL,
+  stato_da VARCHAR(30) NULL,
+  stato_a VARCHAR(30) NOT NULL,
+  motivo VARCHAR(500) NULL,
+  user_id INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sync_uuid CHAR(36) NULL,
+  UNIQUE KEY uq_benefici_stati_storico_sync_uuid (sync_uuid),
+  INDEX idx_benefici_stati_storico_tenant_pratica (comitato_id, pratica_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Seed globali di riferimento: tetto giornaliero rimborso lavoratore
+-- autonomo, valori datati. A runtime il seed avviene per tenant.
+INSERT INTO benefici_parametri (comitato_id, chiave, valore, data_validita, riferimento, created_by, sync_uuid) VALUES
+  (NULL, 'tetto_autonomo_giornaliero', 103.30, '2018-02-06', 'D.Lgs 1/2018 art.39 c.5', NULL, NULL),
+  (NULL, 'tetto_autonomo_giornaliero', 120.55, '2024-02-17', 'Decreto Capo Dipartimento 22/09/2023, GU 40 del 17/02/2024', NULL, NULL);

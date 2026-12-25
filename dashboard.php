@@ -212,6 +212,27 @@ foreach ($futureHolidays as $f) {
         'is_today' => ($f['date'] === $today)
     ];
 }
+
+// KPI benefici di legge: aggregati per gli autenticati (in Hub solo con
+// tenant selezionato), importi solo manager. Silenzioso se il modulo o le
+// tabelle non sono ancora presenti.
+$beneficiKpi = null;
+$beneficiIsManager = false;
+try {
+    if (is_file(__DIR__ . '/classes/BeneficiLegge.php')) {
+        require_once __DIR__ . '/classes/BeneficiLegge.php';
+        if (BeneficiLegge::canViewAggregates()) {
+            $beneficiTables = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('benefici_presenze', 'benefici_pratiche')")->fetchColumn();
+            if ($beneficiTables === 2) {
+                $beneficiKpi = BeneficiLegge::kpi($pdo);
+                $beneficiIsManager = BeneficiLegge::isManager();
+            }
+        }
+    }
+} catch (Throwable $e) {
+    $beneficiKpi = null;
+    $beneficiIsManager = false;
+}
 ?>
 <!DOCTYPE html>
 <html lang="it">
@@ -699,6 +720,47 @@ foreach ($futureHolidays as $f) {
 
                     </div>
                 </div>
+
+                <?php if ($beneficiKpi !== null): ?>
+                <div class="db-section">
+                    <div class="db-section-title">Benefici di legge</div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 15px;">
+                        <div class="db-contact-card">
+                            <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Volontari <?= (int)date('Y') ?></div>
+                            <div style="font-size: 1.6rem; font-weight: 700; white-space: nowrap;"><?= (int)($beneficiKpi['volontari'] ?? 0) ?></div>
+                        </div>
+                        <div class="db-contact-card">
+                            <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Giornate <?= (int)date('Y') ?></div>
+                            <div style="font-size: 1.6rem; font-weight: 700; white-space: nowrap;"><?= (int)($beneficiKpi['giornate'] ?? 0) ?></div>
+                        </div>
+                        <div class="db-contact-card">
+                            <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Pratiche aperte</div>
+                            <div style="font-size: 1.6rem; font-weight: 700; white-space: nowrap;"><?= (int)($beneficiKpi['pratiche_aperte'] ?? 0) ?></div>
+                        </div>
+                        <div class="db-contact-card">
+                            <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Scadenze entro 90 giorni</div>
+                            <div style="font-size: 1.6rem; font-weight: 700; white-space: nowrap;"><?= (int)($beneficiKpi['scadenze_90'] ?? 0) ?></div>
+                        </div>
+                        <?php if ((int)($beneficiKpi['scadute'] ?? 0) > 0): ?>
+                        <div class="db-contact-card">
+                            <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Pratiche scadute</div>
+                            <div style="font-size: 1.6rem; font-weight: 700; white-space: nowrap; color: #b91c1c;"><?= (int)$beneficiKpi['scadute'] ?></div>
+                        </div>
+                        <?php endif; ?>
+                        <?php if ($beneficiIsManager): ?>
+                        <div class="db-contact-card">
+                            <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Importo richiesto</div>
+                            <div style="font-size: 1.6rem; font-weight: 700; white-space: nowrap;"><?= htmlspecialchars(BeneficiLegge::money($beneficiKpi['importo_richiesto'] ?? 0)) ?></div>
+                        </div>
+                        <div class="db-contact-card">
+                            <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Importo rimborsato</div>
+                            <div style="font-size: 1.6rem; font-weight: 700; white-space: nowrap;"><?= htmlspecialchars(BeneficiLegge::money($beneficiKpi['importo_rimborsato'] ?? 0)) ?></div>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                    <p style="margin: 15px 0 0;"><a href="benefici_legge.php">Apri Benefici di legge &raquo;</a></p>
+                </div>
+                <?php endif; ?>
 
                 <?php if ($isPieveEmanuele): ?>
                 <div class="db-cameras-hero">

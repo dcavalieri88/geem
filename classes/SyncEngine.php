@@ -10,6 +10,9 @@ require_once __DIR__ . '/PmaFase1.php';
 require_once __DIR__ . '/PmaFase2.php';
 require_once __DIR__ . '/PmaFase3.php';
 require_once __DIR__ . '/PmaFase4.php';
+if (is_file(__DIR__ . '/BeneficiLegge.php')) {
+    require_once __DIR__ . '/BeneficiLegge.php';
+}
 require_once __DIR__ . '/OrganizationType.php';
 
 class SyncEngine
@@ -145,6 +148,24 @@ class SyncEngine
                 'user_refs' => ['uploaded_by', 'archived_by'], 'attachment' => true, 'exclude' => ['nome_archivio']],
             'rendicontazione_donazioni_allegati' => ['tenant' => true, 'refs' => ['donazione_id' => 'rendicontazione_donazioni'],
                 'user_refs' => ['uploaded_by', 'archived_by'], 'attachment' => true, 'exclude' => ['nome_archivio']],
+            'benefici_attivazioni' => ['tenant' => true, 'refs' => ['event_id' => 'events'],
+                'user_refs' => ['created_by', 'updated_by', 'archived_by']],
+            'benefici_presenze' => ['tenant' => true, 'refs' => ['attivazione_id' => 'benefici_attivazioni'],
+                'vol_refs' => ['volunteer_id'], 'user_refs' => ['created_by', 'archived_by'],
+                'natural' => [['attivazione_id', 'volunteer_id', 'data']]],
+            'benefici_pratiche' => ['tenant' => true, 'refs' => ['attivazione_id' => 'benefici_attivazioni'],
+                'vol_refs' => ['volunteer_id'], 'user_refs' => ['created_by', 'updated_by', 'archived_by']],
+            'benefici_spese' => ['tenant' => true,
+                'refs' => ['pratica_id' => 'benefici_pratiche', 'movimento_id' => 'rendicontazione_movimenti', 'movimento_rimborso_id' => 'rendicontazione_movimenti'],
+                'user_refs' => ['created_by', 'updated_by', 'archived_by']],
+            'benefici_allegati' => ['tenant' => true,
+                'refs' => ['attivazione_id' => 'benefici_attivazioni', 'pratica_id' => 'benefici_pratiche', 'spesa_id' => 'benefici_spese'],
+                'user_refs' => ['uploaded_by', 'archived_by'], 'attachment' => true, 'attachment_kind' => 'benefici',
+                'exclude' => ['nome_archivio']],
+            'benefici_parametri' => ['tenant' => true, 'user_refs' => ['created_by'],
+                'natural' => [['chiave', 'data_validita']]],
+            'benefici_stati_storico' => ['tenant' => true, 'refs' => ['pratica_id' => 'benefici_pratiche'],
+                'user_refs' => ['user_id'], 'include_created_at' => true, 'append_only' => true],
         ];
     }
 
@@ -168,8 +189,23 @@ class SyncEngine
         $this->tenantId = $tenantId;
         $this->privateDir = rtrim($privateDir, '/');
         if ($app === 'geemt' && $tenantId !== null) { try { OrganizationType::ensureSchema(); $st=$this->pdo->prepare('SELECT tipo_organizzazione FROM comitati WHERE id=?'); $st->execute([$tenantId]); $this->pmaAllowed=OrganizationType::pmaAllowed((string)($st->fetchColumn() ?: OrganizationType::CROCE_ROSSA)); } catch (Throwable $e) { $this->pmaAllowed=false; } }
+        $this->ensureBeneficiSchema();
         try{PmaFase2::ensureSchema($this->pdo); PmaFase3::ensureSchema($this->pdo); PmaFase4::ensureSchema($this->pdo);}catch(Throwable $e){error_log('Sync schema Fase3: '.$e->getMessage());} $this->loadColumns();
         $this->loadUsers();
+    }
+
+    // Schema benefici di legge prima di loadColumns, cosi' le tabelle
+    // benefici_* entrano subito in sincronizzazione. In Hub senza tenant
+    // in sessione (endpoint sync) crea solo lo schema: il seed parametri
+    // per tenant avviene alla prima apertura del modulo con tenant attivo.
+    private function ensureBeneficiSchema(): void
+    {
+        if (!class_exists('BeneficiLegge')) return;
+        try {
+            BeneficiLegge::ensureTables($this->pdo);
+        } catch (Throwable $e) {
+            error_log('Sync schema Benefici di legge: ' . $e->getMessage());
+        }
     }
 
     public static function deterministicUuid(string $app, string $table, $id): string
@@ -357,6 +393,11 @@ class SyncEngine
                 ? $home . '/geemt-pma-allegati/comitato-' . $this->tenantId
                 : $home . '/geem-pma-allegati';
         }
+        if (($cfg['attachment_kind'] ?? '') === 'benefici') {
+            return $this->app === 'geemt'
+                ? $home . '/geemt-benefici-allegati/comitato-' . $this->tenantId
+                : $home . '/geem-benefici-allegati';
+        }
         if ($this->app === 'geemt') {
             return $home . '/geemt-rendicontazione-allegati/comitato-' . $this->tenantId;
         }
@@ -414,6 +455,7 @@ class SyncEngine
     // ---------- SCHEMA SYNC ----------
     public function ensureSchema(): void
     {
+        $this->ensureBeneficiSchema();
         PmaFase1::ensureSchema($this->pdo); try{PmaFase2::ensureSchema($this->pdo); PmaFase3::ensureSchema($this->pdo); PmaFase4::ensureSchema($this->pdo);}catch(Throwable $e){error_log('Sync ensure Fase3: '.$e->getMessage());}
         $this->loadColumns();
         foreach ($this->activeTables() as $table => $cfg) {
