@@ -553,7 +553,7 @@ function bl_crea_movimento(PDO $pdo, array $attivazione, string $tipo, string $d
             (ambito, event_id, tipo, data_movimento, categoria, descrizione, importo,
              fornitore_beneficiario, tipo_documento, riferimento_documento, fonte_copertura, stato, note,
              created_by, updated_by, approved_by, approved_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())')
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())')
             ->execute([$ambito, $eventId, $tipo, $data, $categoria,
                 mb_substr($descrizione, 0, 500), $importo, $controparte,
                 $documento !== null ? 'Altro' : null, $documento, $fonte, 'approvata', $note,
