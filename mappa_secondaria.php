@@ -3,6 +3,9 @@
 // GEEM Hub - Copyright (C) 2026 GEEM Hub contributors
 require_once __DIR__ . '/classes/Security.php';
 geem_session_start();
+// Solo pagine mappa: OpenStreetMap richiede un Referer valido.
+// strict-origin invia solo l'origine del sito, senza percorso o parametri.
+header('Referrer-Policy: strict-origin-when-cross-origin');
 
 ini_set('display_errors', 0);
 error_reporting(E_ALL);
@@ -68,6 +71,7 @@ if (isset($_GET['json'])) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>Mappa Cartografica Monitor Secondario</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
         <link rel="stylesheet" href="assets/geem.css?v=20261217e">
@@ -95,16 +99,56 @@ if (isset($_GET['json'])) {
 </head>
 <body>
 
-<div id="map"></div>
+<div class="map-wrap" style="position:relative;width:100vw;height:100vh"><div id="map"></div><div id="mapTileError" class="map-tile-error" role="alert" style="position:absolute;inset:16px;z-index:600;display:none;place-items:center;padding:24px;border:2px dashed #f59e0b;border-radius:16px;background:rgba(255,251,235,.97);color:#451a03;text-align:center;font-family:system-ui,sans-serif"><div><h2 style="margin:0 0 8px">Mappa non disponibile</h2><p style="margin:0 auto 16px;max-width:520px;line-height:1.5">Il servizio cartografico OpenStreetMap non ha fornito le piastrelle.</p><button type="button" id="mapTileRetry" style="min-height:48px;padding:11px 22px;border:0;border-radius:11px;background:#b2040f;color:#fff;font:inherit;font-weight:800;cursor:pointer">Riprova</button></div></div></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const map = L.map('map').setView([41.9028, 12.4964], 6);
 
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '© OpenStreetMap'
-}).addTo(map);
+let osmLayer = null;
+let osmTileErrors = 0;
+function mostraErroreMappa() {
+    const box = document.getElementById('mapTileError');
+    if (box) { box.classList.add('visible'); box.style.display = 'grid'; }
+    if (osmLayer && map.hasLayer(osmLayer)) map.removeLayer(osmLayer);
+}
+function nascondiErroreMappa() {
+    const box = document.getElementById('mapTileError');
+    if (box) { box.classList.remove('visible'); box.style.display = 'none'; }
+}
+async function caricaMappaOsm() {
+    nascondiErroreMappa();
+    osmTileErrors = 0;
+    try {
+        // Una sola piastrella di controllo: se OSM blocca, niente schermo
+        // pieno di riquadri 403. Il Referer contiene solo l'origine.
+        const probe = await fetch('https://tile.openstreetmap.org/6/33/23.png', {
+            referrerPolicy: 'strict-origin-when-cross-origin',
+            cache: 'default'
+        });
+        if (!probe.ok || probe.headers.get('x-blocked')) {
+            mostraErroreMappa();
+            return;
+        }
+    } catch (e) {
+        // Se il controllo non e' leggibile, Leaflet prova comunque e
+        // tileerror sotto gestisce un fallimento reale delle immagini.
+    }
+    if (!osmLayer) {
+        osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
+        });
+        osmLayer.on('tileerror', function() {
+            osmTileErrors++;
+            if (osmTileErrors >= 3) mostraErroreMappa();
+        });
+        osmLayer.on('tileload', function() { osmTileErrors = 0; nascondiErroreMappa(); });
+    }
+    if (!map.hasLayer(osmLayer)) osmLayer.addTo(map);
+}
+document.getElementById('mapTileRetry')?.addEventListener('click', caricaMappaOsm);
+caricaMappaOsm();
 
 let markers = {};
 let targetMarkers = {};

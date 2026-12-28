@@ -430,3 +430,55 @@ body .pma4-code,body .pma3-code{overflow-wrap:break-word!important;word-break:no
   .eventi-table td:nth-child(4){font-size:.88rem}
 }
 .org-type-badge{min-width:0!important}
+
+/* Fix 2026-12-28: layout PC e mappa.
+   Da desktop il contenuto usa lo schermo fino a 1680px; telefono e tablet
+   restano sulle regole esistenti. Le azioni inventario restano fisse solo
+   quando la tabella deve scorrere davvero. */
+.map-wrap{position:relative;min-width:0}
+.map-tile-error{
+  position:absolute;inset:16px;z-index:600;display:none;place-items:center;
+  padding:24px;border:2px dashed #b45309;border-radius:16px;
+  background:rgba(255,251,235,.97);color:#451a03;text-align:center;
+}
+.map-tile-error.visible{display:grid}
+.map-tile-error h2{margin:0 0 8px;font-size:1.15rem}
+.map-tile-error p{margin:0 auto 16px;max-width:520px;line-height:1.5}
+.map-tile-error button{
+  min-height:48px;padding:11px 22px;border:0;border-radius:11px;
+  background:var(--ds-primary);color:var(--ds-on-primary);font:inherit;font-weight:800;cursor:pointer;
+}
+@media (min-width:1025px){
+  .app-navbar-island{
+    width:min(1680px,calc(100vw - 32px))!important;
+    max-width:1680px!important;
+  }
+  .command-wrapper,.db-container,.rend-wrap,.bl-wrap,.page-container,
+  main.container,main.wrap{
+    width:min(1680px,calc(100vw - 32px))!important;
+    max-width:1680px!important;
+    margin-inline:auto!important;
+    box-sizing:border-box!important;
+  }
+  .command-wrapper,.db-container{padding-inline:20px!important}
+  .card-panel,.table-responsive{max-width:100%!important}
+  .table-responsive{overflow-x:auto!important}
+  .table-custom{width:100%!important}
+  .table-custom th,.table-custom td{overflow-wrap:break-word}
+  .table-inventario{min-width:1080px!important}
+  .table-inventario .col-articolo{min-width:190px!important;max-width:300px!important}
+  .table-inventario .col-seriali{width:340px!important;min-width:290px!important;max-width:380px!important}
+  .serial-tag{max-width:100%}
+  .serial-tag .badge{white-space:nowrap!important}
+}
+@media (min-width:1400px){
+  /* A questa larghezza la tabella inventario entra nella card: niente
+     colonna fissa sopra seriali e stato. */
+  .table-inventario .col-azioni{
+    position:static!important;box-shadow:none!important;
+  }
+}
+@media (max-width:1024px){
+  .map-section{grid-template-columns:1fr!important}
+}
+
