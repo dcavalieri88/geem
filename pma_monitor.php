@@ -401,8 +401,8 @@ foreach ($pazienti as $p) {
             updateClock();
         });
     </script>
-<link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
-<link rel="stylesheet" href="assets/design-system.css?v=20261228grafica5">
+<link rel="stylesheet" href="assets/multiorg.css?v=20261230serio1">
+<link rel="stylesheet" href="assets/design-system.css?v=20261230serio1">
 </head>
 <body class="<?= htmlspecialchars(Tenant::themeClass()) ?>">
 

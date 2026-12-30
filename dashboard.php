@@ -334,30 +334,29 @@ try {
         }
 
         .db-weather-widget {
-            background: linear-gradient(135deg, #0062E6, #33AEFF);
-            color: white; border-radius: 20px; padding: 20px;
-            box-shadow: 0 10px 25px rgba(51, 174, 255, 0.2);
-            position: relative; overflow: hidden; margin-bottom: 25px;
+            background: #ffffff; color: #1f2430; border: 1px solid #d8dce2;
+            border-radius: 8px; padding: 18px;
+            position: relative; overflow: hidden; margin-bottom: 16px;
         }
         .db-weather-main { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 15px; position: relative; z-index: 2; }
         .db-weather-temp { font-size: 2.8rem; font-weight: bold; line-height: 1; margin-top: 5px; }
         .db-weather-desc { font-size: 0.95rem; opacity: 0.95; font-weight: 500; text-transform: capitalize; }
         .db-weather-city { font-size: 0.8rem; opacity: 0.8; text-transform: uppercase; letter-spacing: 1px; margin: 0; }
-        .db-weather-bg-icon { position: absolute; right: -15px; top: -15px; font-size: 8rem; opacity: 0.15; transform: rotate(-10deg); z-index: 1; pointer-events: none; }
+        .db-weather-bg-icon { display: none; }
         
         .db-weather-grid {
             display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-            background: rgba(0, 0, 0, 0.15); border-radius: 14px;
+            background: #f7f8fa; border: 1px solid #e6e9ee; border-radius: 6px;
             padding: 12px; position: relative; z-index: 2;
         }
-        .db-wd-item { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: #fff; }
+        .db-wd-item { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: #1f2430; }
         .db-wd-icon { opacity: 0.8; font-size: 1rem; width: 20px; text-align: center; }
-        .db-wd-label { opacity: 0.7; font-size: 0.65rem; display: block; }
+        .db-wd-label { color: #5b6472; font-size: 0.65rem; display: block; }
         .db-wd-val { font-weight: 700; font-size: 0.85rem; }
 
         .db-btn-weather { 
-            background: rgba(255,255,255,0.25); color: white; border: none; 
-            border-radius: 20px; padding: 10px 20px; font-size: 0.85rem; 
+            background: #ffffff; color: #1f2430; border: 1px solid #aeb6c2;
+            border-radius: 6px; padding: 9px 16px; font-size: 0.85rem; 
             text-decoration: none; transition: background 0.2s; display:inline-block; margin-top: 15px; font-weight: 600;
         }
         .db-btn-weather:hover { background: rgba(255,255,255,0.4); color: white; }
@@ -471,7 +470,7 @@ try {
 
         .dashboard-grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
 
-        .db-cameras-hero { background: linear-gradient(135deg, #1a1a1a, #2d2d2d); border: 2px solid var(--cri-red); border-radius: 20px; padding: 20px; margin-bottom: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); position: relative; overflow: hidden; }
+        .db-cameras-hero { background: #1c2129; border: 1px solid #343b47; border-radius: 8px; padding: 18px; margin-bottom: 16px; position: relative; overflow: hidden; }
         .db-ch-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
         .db-ch-brand { display: flex; align-items: center; gap: 12px; }
         .db-ch-icon { width: 45px; height: 45px; background: rgba(227, 6, 19, 0.15); color: var(--cri-red); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; }

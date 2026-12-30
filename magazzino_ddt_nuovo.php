@@ -365,7 +365,7 @@ try {
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <button type="button" onclick="aggiungiASelezionato()" class="btn" style="background:#0284c7; justify-content:center;">➕ Aggiungi</button>
+                            <button type="button" onclick="aggiungiASelezionato()" class="btn" style="background:#0284c7; justify-content:center;">+ Aggiungi</button>
                         </div>
                     </div>
 
@@ -389,7 +389,7 @@ try {
                 </div>
 
                 <div class="btn-container" style="display:flex; gap:10px;">
-                    <button type="submit" onclick="preparaInvio(event)" class="btn" style="font-size:1rem; padding:12px 24px;">🚀 Genera ed Emetti DDT</button>
+                    <button type="submit" onclick="preparaInvio(event)" class="btn" style="font-size:1rem; padding:12px 24px;">Genera ed Emetti DDT</button>
                     <a href="magazzino.php" class="btn btn-secondary" style="font-size:1rem; padding:12px 24px;">Annulla</a>
                 </div>
             </form>

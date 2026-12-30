@@ -185,7 +185,7 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
             <a href="brogliaccio.php" class="command-card brogliaccio-card">
                 <div class="card-top">
                     <h3>Brogliaccio Operativo</h3>
-                    <span style="font-size: 1.3rem;">📖</span>
+                    
                 </div>
                 <p>Registrazione cronologica degli eventi, comunicazioni radio e log delle operazioni di emergenza.</p>
             </a>
@@ -193,7 +193,7 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
             <a href="gestione_forze.php" class="command-card vol-card">
                 <div class="card-top">
                     <h3>Personale e Risorse</h3>
-                    <span style="font-size: 1.3rem;">👥</span>
+                    
                 </div>
                 <p>Assegnazione dei volontari, tracciamento delle presenze operative e gestione delle squadre sul campo.</p>
             </a>
@@ -201,7 +201,7 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
             <a href="tracciamento.php" class="command-card tracking-card">
                 <div class="card-top">
                     <h3>Tracciamento Squadre GPS</h3>
-                    <span style="font-size: 1.3rem;">📍</span>
+                    
                 </div>
                 <p>Monitoraggio in tempo reale della posizione delle squadre, gestione degli allarmi sul campo e storico coordinate.</p>
             </a>
@@ -210,7 +210,7 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
                 <a href="pma.php" class="command-card pma-card">
                     <div class="card-top">
                         <h3>Posto Medico Avanzato</h3>
-                        <span style="font-size: 1.3rem;">🚑</span>
+                        
                     </div>
                     <p>Gestione sanitaria di campo, triage pazienti, monitoraggio parametri vitali e prescrizioni mediche.</p>
                 </a>
@@ -220,7 +220,7 @@ $censimentoAttivo = !empty($event['is_censimento_active']) || !empty($_SESSION['
                 <a href="censimento.php" class="command-card censimento-card">
                     <div class="card-top">
                         <h3>Gestione Censimento</h3>
-                        <span style="font-size: 1.3rem;">📋</span>
+                        
                     </div>
                     <p>Registrazione e tracciamento della popolazione, sfollati, nuclei familiari e punti di accoglienza.</p>
                 </a>

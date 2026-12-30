@@ -506,8 +506,7 @@ $listingQuery = array_merge($listingValues, ['per_pagina' => $listingPerPage], $
     <div id="deleteModal" class="modal-overlay">
         <div class="modal-content" style="max-width: 500px; text-align: center;">
             <button type="button" class="modal-close" onclick="closeModal('deleteModal')">&times;</button>
-            <div style="font-size: 2.5rem; margin-bottom: 10px;">⚠️</div>
-            <h3 style="color: var(--cri-red); margin-bottom: 10px; font-size: 1.2rem;">Archiviazione Evento</h3>
+                        <h3 style="color: var(--cri-red); margin-bottom: 10px; font-size: 1.2rem;">Archiviazione Evento</h3>
             <p id="deleteModalText" style="font-size: 0.95rem; color: var(--text-main); margin-bottom: 20px; line-height: 1.4;"></p>
             <p style="font-size: 0.85rem; color: #b45309; background: #fffbeb; padding: 10px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #fde68a;">
                 L evento verrà archiviato: sparisce dalle liste operative, ma dati e associazioni restano nel database e potrai ripristinarlo da Mostra archiviati.

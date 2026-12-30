@@ -170,18 +170,18 @@ $title = 'Login';
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="GEEM Hub">
   <link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
-  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261222pwa3">
+  <link rel="stylesheet" href="assets/pwa/pwa.css?v=20261230serio1">
   <script defer src="assets/pwa/pwa.js?v=20261222pwa3" data-app-name="GEEM Hub"></script>
 
   <title><?= e($title) ?> • GEEM Hub</title>
-  <link rel="stylesheet" href="assets/multiorg.css?v=20261220multiorg2">
+  <link rel="stylesheet" href="assets/multiorg.css?v=20261230serio1">
   <link rel="stylesheet" href="assets/comitato-autocomplete.css?v=20261220multiorg1">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: linear-gradient(135deg, #E30613 0%, #b2040f 100%);
+      background: #eceef1;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
@@ -195,9 +195,9 @@ $title = 'Login';
       background: #fff;
       width: 100%;
       max-width: 440px;
-      border-radius: 16px;
+      border-radius: 8px;
       padding: 32px 28px;
-      box-shadow: 0 15px 35px rgba(0,0,0,0.22);
+      box-shadow: 0 4px 16px rgba(15,23,42,.08);
       text-align: center;
       animation: fadeIn 0.3s ease;
     }
@@ -296,7 +296,7 @@ $title = 'Login';
       width: 100%;
       border: 0;
       border-radius: 8px;
-      background: var(--org-primary,#D71920); box-shadow: inset 0 -4px var(--org-secondary,#fff);
+      background: var(--org-primary,#D71920);
       color: #fff;
       padding: 0.8rem;
       font-size: 1rem;
@@ -342,7 +342,7 @@ $title = 'Login';
     }
     @media (max-width: 430px) {
       body { padding: 10px; }
-      .login-card { width: calc(100vw - 20px); padding: 18px 16px 20px; border-radius: 18px; }
+      .login-card { width: calc(100vw - 20px); padding: 18px 16px 20px; border-radius: 8px; }
     }
 
 
@@ -353,15 +353,15 @@ $title = 'Login';
 
     
     body{transition:background .25s ease}
-    body.org-croce-rossa{background:linear-gradient(135deg,#D71920 0%,#A90410 72%,#ffffff 150%)}
-    body.org-protezione-civile{background:linear-gradient(135deg,#0057A8 0%,#003D75 72%,#FFCC00 145%)}
-    body.org-anpas{background:linear-gradient(135deg,#F97316 0%,#C2410C 58%,#ffffff 150%)}
-    body.org-misericordie{background:linear-gradient(135deg,#35B6E9 0%,#006FA8 58%,#FFD200 145%)}
+    body.org-croce-rossa{background:#eceef1}
+    body.org-protezione-civile{background:#eceef1}
+    body.org-anpas{background:#eceef1}
+    body.org-misericordie{background:#eceef1}
     .org-paths{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:4px 0 16px;text-align:left}
-    .org-path{position:relative;display:block;border:2px solid #d2d2d7;border-radius:12px;padding:11px 10px;cursor:pointer;background:#fff;font-weight:750;line-height:1.25}
+    .org-path{position:relative;display:block;border:1px solid #d8dce2;border-radius:8px;padding:11px 10px;cursor:pointer;background:#fff;font-weight:750;line-height:1.25}
     .org-path small{display:block;margin-top:3px;color:#64748b;font-weight:600}
     .org-path input{position:absolute;opacity:0;pointer-events:none}
-    .org-path:has(input:checked){border-color:var(--path-color);box-shadow:inset 0 -5px var(--path-accent),0 0 0 3px color-mix(in srgb,var(--path-color) 18%,transparent)}
+    .org-path:has(input:checked){border-color:var(--path-color);box-shadow:inset 0 -3px var(--path-color)}
     .org-path:focus-within{outline:3px solid rgba(0,87,168,.25);outline-offset:2px}
     .request-link{display:block;margin-top:12px;color:#334155;font-size:.92rem}
     .admin-link{margin-top:10px;background:none;border:0;color:#475569;text-decoration:underline;cursor:pointer;font:inherit;font-size:.9rem;min-height:44px}
@@ -369,7 +369,7 @@ $title = 'Login';
     /* Accessibilità */
     .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
   </style>
-<link rel="stylesheet" href="assets/design-system.css?v=20261228grafica5">
+<link rel="stylesheet" href="assets/design-system.css?v=20261230serio1">
 </head>
 <body class="<?= e(OrganizationType::cssClass($selectedType)) ?>">
 

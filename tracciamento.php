@@ -544,7 +544,7 @@ $baseUrl = "https://" . $_SERVER['HTTP_HOST'] . $dir;
     <div class="command-wrapper">
 
         <div id="audioBtn" class="audio-banner" onclick="attivaAudioIniziale()">
-            🔔 CLICK QUI PER ATTIVARE IL SUONO DEGLI ALLARMI (Richiesto dal Browser)
+            CLICK QUI PER ATTIVARE IL SUONO DEGLI ALLARMI (Richiesto dal Browser)
         </div>
 
         <div class="page-header-box">
@@ -561,7 +561,7 @@ $baseUrl = "https://" . $_SERVER['HTTP_HOST'] . $dir;
         <div class="map-section">
             <div id="sidebar">
                 <div class="section-title">Squadre e Segnalazioni</div>
-                <a href="mappa_secondaria.php" target="_blank" class="btn-sec-map">🖥️ Apri Mappa Secondo Monitor</a>
+                <a href="mappa_secondaria.php" target="_blank" class="btn-sec-map">Apri Mappa Secondo Monitor</a>
                 <div id="squadre-container">
                     <p style="color:var(--text-muted); font-size:0.85rem;">Caricamento stato squadre...</p>
                 </div>
@@ -694,7 +694,7 @@ $baseUrl = "https://" . $_SERVER['HTTP_HOST'] . $dir;
 <?= geem_csrf_field() ?>
                                             <input type="hidden" name="action" value="revoca_token">
                                             <input type="hidden" name="squad_id" value="<?= $op['squad_id'] ?>">
-                                            <button type="submit" class="btn btn-danger">🗑️ Revoca e Archivia Missione</button>
+                                            <button type="submit" class="btn btn-danger">Revoca e Archivia Missione</button>
                                         </form>
                                     <?php endif; ?>
                                 </td>
@@ -708,15 +708,15 @@ $baseUrl = "https://" . $_SERVER['HTTP_HOST'] . $dir;
         <div class="card-panel">
             <div class="section-title u-mb-20">Registro Cronologico Raggruppato (Menu Espandibili)</div>
 
-            <h2 style="font-size:1.1rem; color:#0369a1; margin-bottom:15px; border-bottom:2px solid #e0f2fe; padding-bottom:6px;">🟢 Log Missioni In Corso (LIVE)</h2>
+            <h2 style="font-size:1.1rem; color:#0369a1; margin-bottom:15px; border-bottom:2px solid #e0f2fe; padding-bottom:6px;">Log Missioni In Corso (LIVE)</h2>
             <?php if (empty($storicoRaggruppato['LIVE'])): ?>
                 <p style="color:var(--text-muted); font-size:0.9rem; margin-bottom:25px;">Nessuno stato operativo live registrato al momento.</p>
             <?php else: ?>
                 <?php foreach ($storicoRaggruppato['LIVE'] as $interventoGruppo => $righeLog): ?>
                     <details style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:12px; padding:12px 16px; margin-bottom:15px;">
                         <summary style="font-size:0.95rem; font-weight:700; color:#0369a1; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
-                            <span>🎯 Intervento: <?= htmlspecialchars($interventoGruppo) ?></span>
-                            <span style="font-size:0.8rem; font-weight:600; background:#bae6fd; color:#0369a1; padding:3px 10px; border-radius:12px; margin-left:auto;"><?= count($righeLog) ?> registrazioni 🔽</span>
+                            <span>Intervento: <?= htmlspecialchars($interventoGruppo) ?></span>
+                            <span style="font-size:0.8rem; font-weight:600; background:#bae6fd; color:#0369a1; padding:3px 10px; border-radius:12px; margin-left:auto;"><?= count($righeLog) ?> registrazioni</span>
                         </summary>
                         <div style="margin-top:14px; overflow-x:auto;">
                             <table class="table-custom" style="background:#fff; border-radius:8px; overflow:hidden;">
@@ -744,7 +744,7 @@ $baseUrl = "https://" . $_SERVER['HTTP_HOST'] . $dir;
                                             <td>
                                                 <?php if (!empty($evt['latitudine']) && !empty($evt['longitudine'])): ?>
                                                     <a href="https://www.google.com/maps?q=<?= $evt['latitudine'] ?>,<?= $evt['longitudine'] ?>" target="_blank" style="color:#0284c7; font-weight:600; text-decoration:none;">
-                                                        📍 Apri Coordinate
+                                                        Apri Coordinate
                                                     </a>
                                                 <?php else: ?>
                                                     <span class="u-text-muted">N/D</span>
@@ -759,15 +759,15 @@ $baseUrl = "https://" . $_SERVER['HTTP_HOST'] . $dir;
                 <?php endforeach; ?>
             <?php endif; ?>
 
-            <h2 style="font-size:1.1rem; color:#92400e; margin-top:35px; margin-bottom:15px; border-bottom:2px solid #fef3c7; padding-bottom:6px;">📁 Archivio Missioni Concluse e Revocate</h2>
+            <h2 style="font-size:1.1rem; color:#92400e; margin-top:35px; margin-bottom:15px; border-bottom:2px solid #fef3c7; padding-bottom:6px;">Archivio Missioni Concluse e Revocate</h2>
             <?php if (empty($storicoRaggruppato['ARCHIVIO'])): ?>
                 <p style="color:var(--text-muted); font-size:0.9rem;">Nessuna registrazione in archivio storico.</p>
             <?php else: ?>
                 <?php foreach ($storicoRaggruppato['ARCHIVIO'] as $interventoGruppo => $righeLog): ?>
                     <details style="background:#fffbe0; border:1px solid #fef08a; border-radius:12px; padding:12px 16px; margin-bottom:15px;">
                         <summary style="font-size:0.95rem; font-weight:700; color:#92400e; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
-                            <span>📦 <?= htmlspecialchars($interventoGruppo) ?></span>
-                            <span style="font-size:0.8rem; font-weight:600; background:#fef08a; color:#92400e; padding:3px 10px; border-radius:12px; margin-left:auto;"><?= count($righeLog) ?> registrazioni 🔽</span>
+                            <span><?= htmlspecialchars($interventoGruppo) ?></span>
+                            <span style="font-size:0.8rem; font-weight:600; background:#fef08a; color:#92400e; padding:3px 10px; border-radius:12px; margin-left:auto;"><?= count($righeLog) ?> registrazioni</span>
                         </summary>
                         <div style="margin-top:14px; overflow-x:auto;">
                             <table class="table-custom" style="background:#fff; border-radius:8px; overflow:hidden;">
@@ -795,7 +795,7 @@ $baseUrl = "https://" . $_SERVER['HTTP_HOST'] . $dir;
                                             <td>
                                                 <?php if (!empty($evt['latitudine']) && !empty($evt['longitudine'])): ?>
                                                     <a href="https://www.google.com/maps?q=<?= $evt['latitudine'] ?>,<?= $evt['longitudine'] ?>" target="_blank" style="color:#b45309; font-weight:600; text-decoration:none;">
-                                                        📍 Apri Coordinate
+                                                        Apri Coordinate
                                                     </a>
                                                 <?php else: ?>
                                                     <span class="u-text-muted">N/D</span>
@@ -880,7 +880,7 @@ caricaMappaOsm();
 
             const banner = document.getElementById('audioBtn');
             banner.className = 'audio-banner active';
-            banner.innerText = '🔊 NOTIFICHE SONORE ATTIVE (Solo MP3)';
+            banner.innerText = 'NOTIFICHE SONORE ATTIVE (Solo MP3)';
             suonaSegnaleAcustico();
         } catch(e) {
             console.error("Errore attivazione audio:", e);
@@ -972,7 +972,7 @@ caricaMappaOsm();
                         if (squadraLat !== null && squadraLng !== null) {
                             const distMeters = map.distance([squadraLat, squadraLng], [targetLatLng.lat, targetLatLng.lng]);
                             let distStr = distMeters > 1000 ? (distMeters / 1000).toFixed(2) + ' km' : Math.round(distMeters) + ' metri';
-                            distText = '📏 Distanza da obiettivo: ' + distStr;
+                            distText = 'Distanza da obiettivo: ' + distStr;
 
                             if (distanceLines[opId]) {
                                 distanceLines[opId].setLatLngs([[squadraLat, squadraLng], [targetLatLng.lat, targetLatLng.lng]]);
@@ -984,7 +984,7 @@ caricaMappaOsm();
                         geocodificaIndirizzo(destIndirizzo, function(tLat, tLng) {
                             const targetIcon = L.divIcon({
                                 className: 'custom-target-icon',
-                                html: '<div style="background:#2563eb; color:white; padding:4px 8px; border-radius:4px; font-weight:bold; font-size:11px; white-space:nowrap; border:1px solid white; box-shadow:0 2px 5px rgba(0,0,0,0.3);">🎯 ' + escapeHtml(destTitolo) + '</div>',
+                                html: '<div style="background:#2563eb; color:white; padding:4px 8px; border-radius:4px; font-weight:bold; font-size:11px; white-space:nowrap; border:1px solid white; box-shadow:0 2px 5px rgba(0,0,0,0.3);">Obiettivo: ' + escapeHtml(destTitolo) + '</div>',
                                 iconSize: [120, 30]
                             });
                             const tMarker = L.marker([tLat, tLng], { icon: targetIcon }).addTo(map);
@@ -1013,7 +1013,7 @@ caricaMappaOsm();
                     }
 
                     if (squadraLat !== null && squadraLng !== null) {
-                        htmlSidebar += `<button style="margin-top:6px; width:100%; padding:6px; background:#1d1d1f; color:#fff; border:none; border-radius:6px; cursor:pointer; font-size:0.78rem; font-weight:600;" onclick="focalizza(${squadraLat}, ${squadraLng})">📍 Vedi su Mappa</button>`;
+                        htmlSidebar += `<button style="margin-top:6px; width:100%; padding:6px; background:#1d1d1f; color:#fff; border:none; border-radius:6px; cursor:pointer; font-size:0.78rem; font-weight:600;" onclick="focalizza(${squadraLat}, ${squadraLng})">Vedi su Mappa</button>`;
 
                         const testoPopup = `<b>${escapeHtml(nomeLabel)}</b> [${escapeHtml(op.stato)}]`;
                         if (markers[op.operatore_id]) {

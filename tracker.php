@@ -190,7 +190,7 @@ $linkWhatsApp = $numeroSalaOperativa !== '' ? 'https://wa.me/' . ltrim($numeroSa
         .status-warning { background: #fef3c7; color: #b45309; }
         .section-divider { border-top: 1px solid #cbd5e1; margin: 12px 0; padding-top: 8px; }
     </style>
-<link rel="stylesheet" href="assets/design-system.css?v=20261228grafica5">
+<link rel="stylesheet" href="assets/design-system.css?v=20261230serio1">
 <script defer src="assets/accessibility.js?v=20261222grafica4"></script>
 </head>
 <body>
@@ -230,7 +230,7 @@ $linkWhatsApp = $numeroSalaOperativa !== '' ? 'https://wa.me/' . ltrim($numeroSa
                 <div class="info-row">
                     <strong>Referente in Loco:</strong> <?php echo htmlspecialchars($operatore['contatto_nome']); ?>
                     <?php if (!empty($operatore['contatto_telefono'])): ?>
-                        <a href="tel:<?php echo htmlspecialchars($operatore['contatto_telefono']); ?>" class="btn-action btn-call-loco">📞 Chiama Referente in Loco (<?php echo htmlspecialchars($operatore['contatto_telefono']); ?>)</a>
+                        <a href="tel:<?php echo htmlspecialchars($operatore['contatto_telefono']); ?>" class="btn-action btn-call-loco">Chiama Referente in Loco (<?php echo htmlspecialchars($operatore['contatto_telefono']); ?>)</a>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
@@ -240,15 +240,15 @@ $linkWhatsApp = $numeroSalaOperativa !== '' ? 'https://wa.me/' . ltrim($numeroSa
                     <strong>Destinazione:</strong><br><?php echo htmlspecialchars($operatore['indirizzo_destinazione']); ?>
                 </div>
                 <button type="button" class="btn-nav-universal" onclick="apriNavigatore('<?php echo addslashes($operatore['indirizzo_destinazione']); ?>')">
-                    🧭 Avvia Navigatore
+                    Avvia Navigatore
                 </button>
             <?php endif; ?>
 
             <div class="section-divider">
                 <strong style="font-size:13px; color:#0f172a;">Supporto Sala Operativa:</strong>
                 <div class="nav-buttons">
-                    <?php if ($numeroSalaOperativa !== ''): ?><a href="tel:<?php echo htmlspecialchars($numeroSalaOperativa); ?>" class="btn-action btn-call-sala">📞 Chiama Sala</a><?php endif; ?>
-                    <?php if ($linkWhatsApp !== ''): ?><a href="<?php echo htmlspecialchars($linkWhatsApp); ?>" target="_blank" class="btn-action btn-wa-sala">💬 WhatsApp Sala</a><?php endif; ?>
+                    <?php if ($numeroSalaOperativa !== ''): ?><a href="tel:<?php echo htmlspecialchars($numeroSalaOperativa); ?>" class="btn-action btn-call-sala">Chiama Sala</a><?php endif; ?>
+                    <?php if ($linkWhatsApp !== ''): ?><a href="<?php echo htmlspecialchars($linkWhatsApp); ?>" target="_blank" class="btn-action btn-wa-sala">WhatsApp Sala</a><?php endif; ?>
                 </div>
             </div>
         </div>

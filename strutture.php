@@ -320,14 +320,14 @@ try {
                     <?php if ($canCreate): ?>
                         <button type="button" class="btn" onclick="openModal('createModal')">+ Nuova Struttura</button>
                     <?php endif; ?>
-                    <a href="censimento.php" class="btn btn-secondary">📋 Torna al Censimento</a>
+                    <a href="censimento.php" class="btn btn-secondary">Torna al Censimento</a>
                 <?php else: ?>
                     <span style="font-size: 0.85rem; color: var(--text-muted); font-style: italic;">Profilo in sola lettura.</span>
                 <?php endif; ?>
             </div>
             <div class="action-group">
-                <a href="strutture.php?action=export_csv" class="btn btn-success">📤 Esporta CSV</a>
-                <button type="button" class="btn btn-secondary" onclick="window.print()">🖨️ Stampa / PDF</button>
+                <a href="strutture.php?action=export_csv" class="btn btn-success">Esporta CSV</a>
+                <button type="button" class="btn btn-secondary" onclick="window.print()">Stampa / PDF</button>
             </div>
         </div>
 
@@ -356,13 +356,13 @@ try {
                                 </div>
                                 
                                 <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">
-                                    📍 Indirizzo: <strong><?= htmlspecialchars($s['indirizzo']) ?></strong>
+                                    Indirizzo: <strong><?= htmlspecialchars($s['indirizzo']) ?></strong>
                                 </p>
 
                                 <div class="referente-box">
                                     <strong>Referente sul posto:</strong><br>
-                                    👤 <?= htmlspecialchars($s['referente_cognome'] . ' ' . $s['referente_nome']) ?><br>
-                                    📞 Tel: <strong><?= htmlspecialchars($s['referente_telefono']) ?></strong>
+                                    <?= htmlspecialchars($s['referente_cognome'] . ' ' . $s['referente_nome']) ?><br>
+                                    Tel: <strong><?= htmlspecialchars($s['referente_telefono']) ?></strong>
                                 </div>
 
                                 <div class="capacity-bar-container">
@@ -375,9 +375,9 @@ try {
                                 </div>
 
                                 <div style="margin-bottom: 15px;">
-                                    <?php if ($s['has_generatore']): ?><span class="badge-feature">⚡ Generatore H24</span><?php endif; ?>
-                                    <?php if ($s['has_accessibilita']): ?><span class="badge-feature">🧑‍🦽 Accessibile Disabili</span><?php endif; ?>
-                                    <?php if ($s['accetta_animali']): ?><span class="badge-feature">🐾 Animali Ammessi</span><?php endif; ?>
+                                    <?php if ($s['has_generatore']): ?><span class="badge-feature">Generatore H24</span><?php endif; ?>
+                                    <?php if ($s['has_accessibilita']): ?><span class="badge-feature">Accessibile Disabili</span><?php endif; ?>
+                                    <?php if ($s['accetta_animali']): ?><span class="badge-feature">Animali Ammessi</span><?php endif; ?>
                                 </div>
 
                                 <?php if ($s['note']): ?>
